@@ -68,7 +68,7 @@ public struct SurvivorSpawn: Sendable, Codable, Equatable, Identifiable {
 }
 
 /// Limits for flying straight and level. Heights are metres above the runway, headings are degrees to the right of
-/// the runway heading, and speeds are calibrated airspeed (m/s), which is what the airspeed indicator shows.
+/// the runway heading, and speeds are indicated airspeed (m/s), so the limits match what the pilot reads.
 public struct LevelHold: Sendable, Codable, Equatable {
     public var up: Double
     public var altitudeTolerance: Double

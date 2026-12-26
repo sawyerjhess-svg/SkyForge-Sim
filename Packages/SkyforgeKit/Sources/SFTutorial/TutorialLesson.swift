@@ -60,6 +60,7 @@ public struct TutorialRecovery: Sendable, Equatable {
     public let returnTo: TutorialLesson?
 }
 
+/// The speeds and flap steps in the text are the Cessna 172's, which the tutorial is flown in.
 public enum TutorialLesson: String, CaseIterable, Sendable, Identifiable {
     case controls, instruments, throttle, taxi, takeoff, climb, turn, trim, pattern, approach, landing
 
@@ -93,7 +94,7 @@ public enum TutorialLesson: String, CaseIterable, Sendable, Identifiable {
         case .taxi:
             "Steer along the taxiway with the rudder bar, or Q and E on a keyboard. Keep the speed at a walking pace and turn at least 20 degrees."
         case .takeoff:
-            "Line up on the centre of the runway, push the throttle to nearly full, and ease the nose up when the speed is near 60 knots."
+            "Line up on the centre of the runway, push the throttle to nearly full, and ease the nose up when the speed is near 55 knots."
         case .climb:
             "Hold a gentle nose-up attitude and climb at least 300 feet per minute until you reach about 500 feet."
         case .turn:
@@ -103,7 +104,7 @@ public enum TutorialLesson: String, CaseIterable, Sendable, Identifiable {
         case .pattern:
             "Turn to face the runway's reverse direction and fly the downwind leg about 1,000 feet up."
         case .approach:
-            "Pull the throttle back, lower the flaps halfway (the down arrow on Flaps, or F on a keyboard), and descend at 65 to 80 knots."
+            "Pull the throttle back, lower the flaps two steps to 20 degrees (the down arrow on Flaps, or F on a keyboard), and descend at 65 to 80 knots."
         case .landing:
             "Flare just above the runway, hold the nose up, and let the main wheels touch first."
         }
@@ -116,12 +117,12 @@ public enum TutorialLesson: String, CaseIterable, Sendable, Identifiable {
         case .instruments: ["Look for Speed, Heading and Altitude at the top of the screen, then tap Got it."]
         case .throttle: ["Slide the throttle up a little at a time.", "Airspeed should climb past 15 knots on the runway."]
         case .taxi: ["Slide the rudder bar gently left or right.", "Slow down if the runway seems to blur past."]
-        case .takeoff: ["Full power, keep the wings level with small movements.", "Ease the nose up near 60 knots."]
+        case .takeoff: ["Full power, keep the wings level with small movements.", "Ease the nose up near 55 knots."]
         case .climb: ["Nose up a little, not too much.", "Watch the vertical speed. It should read above 300."]
         case .turn: ["Roll in one direction, then roll back.", "A standard rate turn is about 3 degrees a second."]
         case .trim: ["Trim a little at a time, then ease off and see if the nose stays put.", "Keep the speed between 80 and 100 knots."]
         case .pattern: ["Turn about 180 degrees from the runway heading.", "Stay at roughly 1,000 feet above the runway."]
-        case .approach: ["Reduce power, then lower the flaps one step.", "Aim for a descent of a few hundred feet per minute."]
+        case .approach: ["Reduce power, then lower the flaps two steps.", "Aim for a descent of a few hundred feet per minute."]
         case .landing: ["Hold the nose slightly up as you cross the threshold.", "Keep the wings level until the wheels touch, then hold Brake (B on a keyboard) to slow down."]
         }
     }

@@ -85,7 +85,7 @@ private let limits = LevelHold(up: 900, altitudeTolerance: 61, headingToleranceD
     private func advice(up: Double = 900, headingDeg: Double = 0, speed: Double = 46) -> String {
         var s = airborne(up: up, t: 0)
         s.heading = headingDeg * .pi / 180
-        s.calibratedAirspeed = speed
+        s.indicatedAirspeed = speed
         return LevelFlightCheck(limits: limits, sample: s, frame: testFrame).advice
     }
 
@@ -130,38 +130,30 @@ private let limits = LevelHold(up: 900, altitudeTolerance: 61, headingToleranceD
                                               transport: Showcase.transport(for: ident, fallback: nil), cache: nil)
     }
 
-    /// Follows the written flight steps over the real terrain at the default airport. `idleSeconds` leaves the power at
-    /// idle first, as the on-screen lever does until the pilot moves it.
-    private func flyLesson(idleSeconds: Double) async throws -> (session: GameplaySession, minHeight: Double) {
-        let region = try await Self.defaultAirport()
-        var s = GameplaySession(world: region, aircraft: AircraftCatalog.sf1Trainer, mission: MissionCatalog.straightAndLevel)
-        let target = s.frame.elevation + 900
+    /// Follows the written flight steps over the real terrain at the default airport, in the lesson aircraft.
+    /// `idleSeconds` leaves the power at idle first, as the on-screen lever does until the pilot moves it.
+    private func flyLesson(idleSeconds: Double) async throws -> (flight: LessonFlight, minHeight: Double) {
+        var f = LessonFlight(world: try await Self.defaultAirport(), mission: MissionCatalog.straightAndLevel)
+        // The needle takes a few seconds to come up from zero when a flight opens in the air.
+        while idleSeconds == 0 && f.session.time < 4 { f.step(course: 0, up: 900, throttle: 0.58) }
+        if idleSeconds == 0 { #expect(abs(f.knots - 90) < 2, "starts at \(f.knots) knots") }
         var minHeight = Double.infinity
-        while !s.isFinished && s.time < 600 {
-            let e = s.state.attitude.euler
-            let knots = s.trueAirspeed * 0.955 / 0.514_444     // calibrated airspeed near 3,000 ft
-            var dh = s.frame.heading - e.yaw
-            dh = atan2(sin(dh), cos(dh))
-            let bank = max(-0.3, min(0.3, dh))
-            let pitch = max(-0.1, min(0.17, 0.05 + (target - s.state.altitude) * 0.003 + s.state.velocityNED.z * 0.02))
-            var u = ControlInputs()
-            u.aileron = max(-1, min(1, (bank - e.roll) * 2 - s.state.bodyRates.x * 0.3))
-            u.elevator = max(-1, min(1, (pitch - e.pitch) * 3 - s.state.bodyRates.y * 0.5 + 0.05))
-            // The power settings from the lesson's flight steps.
-            switch s.runtime?.objectiveIndex ?? 0 {
-            case 1: u.throttle = knots > 74 ? 0.45 : 0.52
-            case 2: u.throttle = knots < 86 ? 0.80 : 0.65
-            default: u.throttle = s.time < idleSeconds ? 0 : 0.65
+        while !f.isFinished && f.session.time < 600 {
+            let throttle: Double
+            switch f.director.runtime?.objectiveIndex ?? 0 {
+            case 1: throttle = f.knots > 74 ? 0.35 : 0.49
+            case 2: throttle = f.knots < 86 ? 0.75 : 0.58
+            default: throttle = f.session.time < idleSeconds ? 0 : 0.58
             }
-            s.step(PilotControls(flight: u))
-            minHeight = min(minHeight, s.heightAGL)
+            f.step(course: 0, up: 900, throttle: throttle)
+            minHeight = min(minHeight, f.session.heightAboveGround)
         }
-        return (s, minHeight)
+        return (f, minHeight)
     }
 
     @Test func followingTheWrittenStepsPassesTheLesson() async throws {
-        let (s, minHeight) = try await flyLesson(idleSeconds: 0)
-        let result = try #require(s.missionResult)
+        let (f, minHeight) = try await flyLesson(idleSeconds: 0)
+        let result = try #require(f.result)
         #expect(result.success, "\(result.failureReason ?? "")")
         print("lesson flight took \(Int(result.elapsed)) s, \(result.medal)")
         #expect(result.elapsed < 210, "took \(result.elapsed) s")
@@ -169,8 +161,26 @@ private let limits = LevelHold(up: 900, altitudeTolerance: 61, headingToleranceD
     }
 
     @Test func aLateStartOnThePowerStillPasses() async throws {
-        let (s, _) = try await flyLesson(idleSeconds: 8)
-        #expect(s.missionResult?.success == true, "\(s.missionResult?.failureReason ?? "unfinished at \(s.time) s")")
+        let (f, _) = try await flyLesson(idleSeconds: 8)
+        #expect(f.result?.success == true, "\(f.result?.failureReason ?? "unfinished at \(f.session.time) s")")
+    }
+
+    /// The power and trim the lesson names must hold level flight at the speeds it names, on the 172's own gauge.
+    @Test func thePowerAndTrimInTheStepsHoldTheirSpeeds() throws {
+        let config = FlightSchoolCurriculum.aircraft.config
+        let calibration = try #require(config.airspeedCalibration)
+        for (knots, power, trim) in [(90.0, 0.58, 0.08), (70, 0.49, 0.25)] {
+            var slow = 25.0, fast = 80.0
+            for _ in 0..<40 {
+                let v = (slow + fast) / 2
+                let level = FlightModel(config: config).trimLevel(trueAirspeed: v, altitude: 947)
+                let o = FlightModel(config: config).outputs(level.state, inputs: level.inputs, environment: FlightEnvironment())
+                if calibration.indicated(calibratedKt: o.calibratedAirspeed * Conv.msToKnots, flaps: 0) < knots { slow = v } else { fast = v }
+            }
+            let inputs = FlightModel(config: config).trimLevel(trueAirspeed: slow, altitude: 947).inputs
+            #expect(abs(inputs.throttle - power) < 0.015, "\(knots) kt needs \(inputs.throttle)")
+            #expect(abs(inputs.elevator / 0.5 - trim) < 0.015, "\(knots) kt needs \(inputs.elevator / 0.5) trim")
+        }
     }
 
     /// The whole time limit, flown straight ahead at the lesson's height, must stay well clear of the hills.

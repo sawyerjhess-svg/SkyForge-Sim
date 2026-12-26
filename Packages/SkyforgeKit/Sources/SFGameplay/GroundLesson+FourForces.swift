@@ -1,6 +1,7 @@
 // SKYFORGE — Apache-2.0
 // Ground school lesson 1. Written for this app from the FAA handbooks listed at the end; page numbers refer to
-// FAA-H-8083-25C, FAA-H-8083-3C and FAA-S-ACS-6C. The power and speed numbers are for the SF-1 Trainer in this simulator.
+// FAA-H-8083-25C, FAA-H-8083-3C and FAA-S-ACS-6C. The power, trim and speed numbers in the flight steps
+// are for the Cessna 172 in this simulator; `GroundSchoolTests` flies them.
 
 public extension GroundLesson {
     static let fourForces = GroundLesson(
@@ -88,16 +89,16 @@ public extension GroundLesson {
         flightSteps: [
             FlightStep(
                 id: "start", title: "Get settled",
-                detail: "You start in the air, already at the right height. The power lever may start at idle, so move it to about 65% straight away. On an iPhone or iPad, hold the device comfortably and tap Calibrate."),
+                detail: "You start in the air, in the Cessna 172, already at the right height. The power lever may start at idle, so move it to about 58% straight away. On an iPhone or iPad, hold the device comfortably and tap Calibrate."),
             FlightStep(
                 id: "cruise", title: "Hold 90 knots for 30 seconds",
-                detail: "Tilt the device toward you to raise the nose and away from you to lower it. Tilt left or right to bank. On a Mac, use the W, A, S and D keys. Keep the wings level, then set about +4% trim (the ] and [ keys on a Mac) so the nose stays put without holding a tilt."),
+                detail: "Tilt the device toward you to raise the nose and away from you to lower it. Tilt left or right to bank. On a Mac, use the W, A, S and D keys. Keep the wings level, then set about +8% trim (the ] and [ keys on a Mac) so the nose stays put without holding a tilt."),
             FlightStep(
                 id: "slow", title: "Slow to 70 knots for 20 seconds",
-                detail: "Ease the power to about 45%. As the speed falls, raise the nose a little at a time to stay at the same height. Near 70 knots, set about 52% power and trim up to about +20%."),
+                detail: "Ease the power to about 35%. As the speed falls, raise the nose a little at a time to stay at the same height. Near 70 knots, set about 49% power and trim up to about +25%."),
             FlightStep(
                 id: "speed-up", title: "Return to 90 knots for 20 seconds",
-                detail: "Move the power up to about 80%. As the speed builds, lower the nose a little at a time. Near 90 knots, set about 65% power and trim back down to about +4%."),
+                detail: "Move the power up to about 75%. As the speed builds, lower the nose a little at a time. Near 90 knots, set about 58% power and trim back down to about +8%."),
         ],
         references: [
             GroundReference(title: "Pilot's Handbook of Aeronautical Knowledge, FAA-H-8083-25C, chapter 5",

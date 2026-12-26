@@ -108,12 +108,15 @@ public struct FlightLesson: Sendable, Codable, Equatable, Identifiable {
 }
 
 public enum FlightSchoolCurriculum {
+    /// The aircraft every lesson, checkride and the first-flight tutorial is flown in.
+    public static let aircraft: PlaneSpec = AircraftCatalog.c172s
+
     /// Ordered course. A lesson unlocks when every lesson before it is complete.
     public static let lessons: [FlightLesson] = [
         FlightLesson(
             id: "fs-discovery", title: "Discovery Flight", kind: .lesson, missionID: "first-flight", licence: .privatePilot,
-            instructorBriefing: ["Welcome. We take off, climb to 1,500 feet and fly to the marker.",
-                                 "Keep the wings level and hold the climb attitude."]),
+            instructorBriefing: ["Welcome aboard the Cessna 172. We take off, climb to 1,500 feet and fly to the marker.",
+                                 "Lift the nose at 55 knots, then keep the wings level and climb at about 74."]),
         FlightLesson(
             id: "fs-straight-level", title: "Four Forces, Straight and Level", kind: .lesson, missionID: "straight-and-level",
             licence: .privatePilot,

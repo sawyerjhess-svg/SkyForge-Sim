@@ -21,7 +21,7 @@ struct LevelFlightCheck {
         let heading = s.heading ?? atan2(s.velocityNED.y, s.velocityNED.x)
         headingError = Self.signed(heading * 180 / .pi - targetHeadingDeg)
         let v = s.velocityNED
-        speedError = (s.calibratedAirspeed ?? (v * v).sum().squareRoot()) - limits.airspeed
+        speedError = (s.indicatedAirspeed ?? (v * v).sum().squareRoot()) - limits.airspeed
     }
 
     var isInside: Bool {

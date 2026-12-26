@@ -16,15 +16,15 @@ public struct FlightSample: Sendable, Equatable {
     public var bodyRates: SIMD3<Double>
     /// Where the nose points (rad, true). Nil uses the ground track, which is the same in still air.
     public var heading: Double?
-    /// Calibrated airspeed (m/s). Nil uses the speed over the ground frame, which is close in still air at low altitude.
-    public var calibratedAirspeed: Double?
+    /// Indicated airspeed (m/s), with the aircraft's own instrument error. Nil uses the speed over the ground frame, which is close in still air at low altitude.
+    public var indicatedAirspeed: Double?
 
     public init(time: Double, positionNED: SIMD3<Double>, velocityNED: SIMD3<Double>, heightAGL: Double,
                 onGround: Bool, crashed: Bool = false, crashReason: String? = nil,
-                bodyRates: SIMD3<Double> = .zero, heading: Double? = nil, calibratedAirspeed: Double? = nil) {
+                bodyRates: SIMD3<Double> = .zero, heading: Double? = nil, indicatedAirspeed: Double? = nil) {
         self.time = time; self.positionNED = positionNED; self.velocityNED = velocityNED
         self.heightAGL = heightAGL; self.onGround = onGround; self.crashed = crashed; self.crashReason = crashReason
-        self.bodyRates = bodyRates; self.heading = heading; self.calibratedAirspeed = calibratedAirspeed
+        self.bodyRates = bodyRates; self.heading = heading; self.indicatedAirspeed = indicatedAirspeed
     }
 
     public var groundSpeed: Double { (velocityNED.x * velocityNED.x + velocityNED.y * velocityNED.y).squareRoot() }

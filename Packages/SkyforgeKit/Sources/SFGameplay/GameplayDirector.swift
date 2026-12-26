@@ -167,11 +167,15 @@ public struct GameplayDirector: Sendable {
             } else {
                 reason = nil
             }
+            // The same reading the airspeed indicator gives, so a speed objective agrees with the panel.
+            let indicated = aircraft.config.airspeedCalibration.map {
+                $0.indicated(calibratedKt: o.calibratedAirspeed * Conv.msToKnots, flaps: snapshot.flaps) * Conv.knotsToMS
+            } ?? o.calibratedAirspeed
             let sample = FlightSample(time: snapshot.time, positionNED: s.positionNED, velocityNED: s.velocityNED,
                                       heightAGL: snapshot.heightAGL - aircraft.gearHeight, onGround: o.weightOnWheels,
                                       crashed: snapshot.crashed || failed || shotDown,
                                       crashReason: reason, bodyRates: s.bodyRates,
-                                      heading: s.attitude.euler.yaw, calibratedAirspeed: o.calibratedAirspeed)
+                                      heading: s.attitude.euler.yaw, indicatedAirspeed: indicated)
             let missionEvents: [MissionEvent] = runtime!.update(sample: sample, targets: targets,
                                                                 overstressSeconds: monitor.overstressSeconds,
                                                                 combat: combat, radarLockedID: radar.lockedTargetID,
