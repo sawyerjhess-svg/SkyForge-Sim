@@ -1,0 +1,55 @@
+// SKYFORGE — Apache-2.0
+// The systems fitted to each flight-model aircraft.
+import Foundation
+import SFFlightModel
+
+extension AircraftSystemsLayout {
+    public init(config c: AircraftConfig) {
+        self.init()
+        let p = c.propulsion
+        engineKind = p?.kind == .turbojet ? .turbine : .piston
+        engineCount = max(1, min(8, p?.engineCount ?? 1))
+        ratedPowerKW = (p.map { $0.powerPerEngine * Double(engineCount) } ?? c.maxPower) / 1_000
+        maxRPM = c.maxRPM
+        propDiameter = c.propDiameter
+        retractableGear = c.retractableGear
+        speedbrake = c.aero.cDSpeedbrake > 0
+        if engineKind == .turbine {
+            fuelPositions = []
+            gravityFeed = false
+            tankCapacity = 100
+            batteryAmpHours = 44
+            pressurized = true
+        } else {
+            tankCapacity = 0.22 * ratedPowerKW       // about 4.4 hours at full power
+        }
+        switch c.id {
+        case "org.skyforge.sf1":
+            carburettor = true
+        case "org.skyforge.sfa":                     // low wing: the pump must lift the fuel
+            fuelPositions = [.off, .left, .right]
+            gravityFeed = false
+        case "org.skyforge.sfc":
+            fuelPositions = [.off, .left, .right]
+            gravityFeed = false
+            propellerLever = true
+            cowlFlaps = true
+        case "org.skyforge.sfb":
+            propellerLever = true
+            cowlFlaps = true
+        case "org.skyforge.sf3":
+            fuelPositions = [.off, .on, .crossfeed]
+            gravityFeed = false
+            propellerLever = true
+            feathering = true
+            cowlFlaps = true
+            batteryAmpHours = 35
+        case "org.skyforge.sfn":
+            apu = true
+            wingAntiIce = true
+        case "org.skyforge.sfe":
+            wingAntiIce = true
+        default: break
+        }
+    }
+}

@@ -138,8 +138,8 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
 
     public var isFeathered: Bool { bladePitch > spec.featherPitch - 2 }
     public var isTurning: Bool { rpm > 1 }
-    /// True while the centrifugal latches stop the blades going to feather.
-    public var isLatched: Bool { rpm < spec.latchRPM && bladePitch < spec.coarsePitch }
+    /// True while the centrifugal latches stop the blades going to feather: slow, and still near fine pitch.
+    public var isLatched: Bool { rpm < spec.latchRPM && bladePitch < spec.finePitch + 3.5 }
 
     /// RPM the governor holds at a lever position.
     public func governedRPM(lever: Double) -> Double {
