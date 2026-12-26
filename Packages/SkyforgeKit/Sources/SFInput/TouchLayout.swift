@@ -22,12 +22,31 @@ public struct TouchLayout: Codable, Sendable, Equatable {
     public var stickSensitivity: Double = 1
     /// Response curve on the stick, 0 (linear) … 1 (cubic).
     public var stickExpo: Double = 0.3
-    /// Device tilt also drives roll and pitch. Hold the device at its neutral attitude and tap Level.
-    public var tiltEnabled: Bool = false
+    /// Tilting the device steers roll and pitch, and the on-screen stick is hidden. False brings the stick back.
+    public var tiltEnabled: Bool = true
+    /// Swaps nose up and nose down for tilt steering.
+    public var tiltReversePitch: Bool = false
     public var showRudder: Bool = true
     public var showFlapButtons: Bool = true
 
     public init() {}
+
+    /// Settings missing from an older file keep their defaults.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = TouchLayout()
+        schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+        stickSide = try c.decodeIfPresent(TouchSide.self, forKey: .stickSide) ?? d.stickSide
+        scale = try c.decodeIfPresent(Double.self, forKey: .scale) ?? d.scale
+        opacity = try c.decodeIfPresent(Double.self, forKey: .opacity) ?? d.opacity
+        stickSpringReturn = try c.decodeIfPresent(Bool.self, forKey: .stickSpringReturn) ?? d.stickSpringReturn
+        stickSensitivity = try c.decodeIfPresent(Double.self, forKey: .stickSensitivity) ?? d.stickSensitivity
+        stickExpo = try c.decodeIfPresent(Double.self, forKey: .stickExpo) ?? d.stickExpo
+        tiltEnabled = try c.decodeIfPresent(Bool.self, forKey: .tiltEnabled) ?? d.tiltEnabled
+        tiltReversePitch = try c.decodeIfPresent(Bool.self, forKey: .tiltReversePitch) ?? d.tiltReversePitch
+        showRudder = try c.decodeIfPresent(Bool.self, forKey: .showRudder) ?? d.showRudder
+        showFlapButtons = try c.decodeIfPresent(Bool.self, forKey: .showFlapButtons) ?? d.showFlapButtons
+    }
 
     /// Every value pulled into its allowed range, so a hand-edited file cannot break the controls.
     public var clamped: TouchLayout {
@@ -72,6 +91,48 @@ public struct TouchLayout: Codable, Sendable, Equatable {
         let l = try JSONDecoder().decode(TouchLayout.self, from: data)
         guard l.schemaVersion <= schemaVersion else { throw BindingProfile.ImportError.unsupportedSchema(l.schemaVersion) }
         return l.clamped
+    }
+}
+
+/// Where the pilot is looking in the cockpit view, as angles away from the default view over the panel.
+/// A drag moves the scene with the finger, so dragging left turns the head right. The head stays where the
+/// drag leaves it until `recentre`.
+public struct HeadLook: Sendable, Equatable {
+    /// Furthest turn to either side: past the shoulder, to check the traffic pattern behind the wing.
+    public static let maxYaw = 130 * Double.pi / 180
+    public static let maxUp = 60 * Double.pi / 180
+    /// Down to the pedestal and the pedals from the default view.
+    public static let maxDown = 45 * Double.pi / 180
+    /// Radians, positive right.
+    public private(set) var yaw = 0.0
+    /// Radians, positive up.
+    public private(set) var pitch = 0.0
+    private var returning = false
+
+    public init() {}
+
+    /// True within about a degree of the default view.
+    public var isCentred: Bool { abs(yaw) < 0.02 && abs(pitch) < 0.02 }
+
+    /// Applies finger travel in points (y down) on a view `viewHeight` points high that shows `verticalFOVDegrees`.
+    public mutating func drag(dx: Double, dy: Double, viewHeight: Double, verticalFOVDegrees: Double) {
+        guard dx.isFinite, dy.isFinite, viewHeight.isFinite, viewHeight > 0 else { return }
+        returning = false
+        let radiansPerPoint = 2 * tan(verticalFOVDegrees * Double.pi / 360) / viewHeight
+        yaw = min(Self.maxYaw, max(-Self.maxYaw, yaw - dx * radiansPerPoint))
+        pitch = min(Self.maxUp, max(-Self.maxDown, pitch + dy * radiansPerPoint))
+    }
+
+    /// Starts easing back to the default view. A new drag stops it.
+    public mutating func recentre() { returning = true }
+
+    /// Advances the ease back to the default view.
+    public mutating func step(dt: Double) {
+        guard returning, dt.isFinite, dt > 0 else { return }
+        let keep = exp(-12 * dt)
+        yaw *= keep
+        pitch *= keep
+        if abs(yaw) < 0.002 && abs(pitch) < 0.002 { self = HeadLook() }
     }
 }
 

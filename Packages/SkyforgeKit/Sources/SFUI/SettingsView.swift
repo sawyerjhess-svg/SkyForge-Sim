@@ -145,7 +145,10 @@ public struct SettingsView: View {
     private var controlsSection: some View {
         Section {
             NavigationLink("Key bindings and buttons") { BindingsView() }
-            slider("Touch sensitivity", $store.settings.controls.touchSensitivity, 0.1...3.0)
+            #if os(iOS)
+            TiltSettings()
+            #endif
+            slider("Touch and tilt sensitivity", $store.settings.controls.touchSensitivity, 0.1...3.0)
             slider("Dead zone scale", $store.settings.controls.deadZoneScale, 0...3.0)
             Toggle("Invert pitch", isOn: $store.settings.controls.invertPitch)
         } header: { Text("Controls") }

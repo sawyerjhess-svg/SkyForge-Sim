@@ -22,11 +22,31 @@ public struct InstrumentData: Sendable, Equatable {
     public var flapsFraction: Double = 0
     public var groundSpeedKt: Double = 0
     public init() {}
+
+    /// Flap angle at full travel for this aircraft.
+    public var maxFlapsDeg: Double = 30
+    /// Throttle in effect, 0 … 1.
+    public var power: Double = 0
+    /// Elevator trim, -1 (nose down) … 1 (nose up).
+    public var trim: Double = 0
+    /// Landing gear position, 0 (up) … 1 (down). Nil for fixed gear.
+    public var gear: Double?
+    /// Propeller red line, or nil for a jet, whose engine display shows power.
+    public var maxRPM: Double? = 2_700
+    public var speeds: VSpeeds = .sf1Trainer
+    /// False while the avionics are off or have no power: the displays are dark.
+    public var displayPowered = true
+
+    /// Flap angle as the displays show it.
+    public var flapsDegrees: Double { flapsFraction * maxFlapsDeg }
 }
 
 /// Speed limits drawn on the ASI arcs and the PFD speed tape (KIAS).
 public struct VSpeeds: Sendable, Equatable {
     public var vso: Double, vs1: Double, vfe: Double, vno: Double, vne: Double, vx: Double, vy: Double, vr: Double
+    public init(vso: Double, vs1: Double, vfe: Double, vno: Double, vne: Double, vx: Double, vy: Double, vr: Double) {
+        self.vso = vso; self.vs1 = vs1; self.vfe = vfe; self.vno = vno; self.vne = vne; self.vx = vx; self.vy = vy; self.vr = vr
+    }
     /// SF-1 Trainer. Vso/Vs1 follow `FlightModel.designStallSpeed` at sea level (tested);
     /// the structural limits are SKYFORGE design values for this original aircraft.
     public static let sf1Trainer = VSpeeds(vso: 43, vs1: 49, vfe: 95, vno: 125, vne: 158, vx: 60, vy: 72, vr: 55)
@@ -39,6 +59,8 @@ public struct InstrumentSystem: Sendable {
     /// Blocked static port freezes altimeter and VSI; blocked pitot (with drain) reads zero.
     public var staticBlocked = false
     public var pitotBlocked = false
+    /// The aircraft's own airspeed error; nil reads calibrated airspeed.
+    public var airspeedCalibration: AirspeedCalibration?
 
     private var vsiState: Double = 0
     private var asiState: Double = 0
@@ -70,7 +92,8 @@ public struct InstrumentSystem: Sendable {
         let indAltFt = indAltM / Units.feetToMetres
 
         // ASI: impact pressure through the pitot; CAS from the flight model is the clean reading.
-        let casKt = pitotBlocked ? 0 : o.calibratedAirspeed / Units.knotsToMps
+        let cleanKt = pitotBlocked ? 0 : o.calibratedAirspeed / Units.knotsToMps
+        let casKt = airspeedCalibration?.indicated(calibratedKt: cleanKt, flaps: inputs.flaps) ?? cleanKt
         let k = dt > 0 ? 1 - exp(-dt / Self.asiLag) : 1
         asiState += (casKt - asiState) * k
         // VSI: rate of indicated altitude through a lag.
@@ -111,6 +134,8 @@ public struct InstrumentSystem: Sendable {
         data.rpm = rpm
         data.kollsmanInHg = kollsmanInHg
         data.flapsFraction = inputs.flaps
+        data.power = inputs.throttle
+        if data.gear != nil { data.gear = inputs.gear }
         data.groundSpeedKt = (vNED.x * vNED.x + vNED.y * vNED.y).squareRoot() / Units.knotsToMps
     }
 }
@@ -121,7 +146,7 @@ public enum PropellerRPM {
     public static func rpm(throttle: Double, trueAirspeed v: Double, density rho: Double,
                            config c: AircraftConfig = .sf1Trainer) -> Double {
         let sigma = rho / ISA.seaLevelDensity
-        let power = c.maxPower * max(0.06, min(1, throttle)) * pow(sigma, 1.1)
+        let power = c.maxPower * max(c.idlePowerFraction, min(1, throttle)) * pow(sigma, 1.1)
         let d5 = pow(c.propDiameter, 5)
         var n = 40.0  // rev/s
         for _ in 0..<12 {

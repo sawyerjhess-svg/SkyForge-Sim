@@ -87,6 +87,20 @@ public struct DrawList: Sendable, Equatable {
         }
     }
     public mutating func append(_ other: DrawList) { commands += other.commands }
+
+    /// Appends another list moved to (x, y), at the same scale.
+    public mutating func append(_ other: DrawList, x: Double, y: Double) {
+        func move(_ p: Point2) -> Point2 { Point2(p.x + x, p.y + y) }
+        commands += other.commands.map { c in
+            switch c {
+            case let .fill(pts, colour): return .fill(pts.map(move), colour)
+            case let .stroke(pts, w, colour): return .stroke(pts.map(move), width: w, colour)
+            case let .pushClip(.rect(x0, y0, x1, y1)): return .pushClip(.rect(minX: x0 + x, minY: y0 + y, maxX: x1 + x, maxY: y1 + y))
+            case let .pushClip(.circle(centre, r)): return .pushClip(.circle(center: move(centre), radius: r))
+            case .popClip: return .popClip
+            }
+        }
+    }
 }
 
 /// Immediate-mode builder with a transform stack. Builder space is y-up, so instrument

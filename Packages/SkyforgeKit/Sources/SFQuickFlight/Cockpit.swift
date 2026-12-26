@@ -4,24 +4,52 @@
 // The exterior airframe is drawn too (back faces discarded) so the cowling, wings and struts show.
 import Foundation
 import SFPreview
+import SFInput
+import SFInstruments
 
 public enum Cockpit {
-    /// Pilot eye point, left seat (body axes: x forward, y right, z down; origin at the CG).
-    public static let eye = SIMD3<Double>(0.22, -0.26, -0.80)
-    /// 7° (was 5°): the yoke tops and the lower panel come into the frame, as a trainer's left-seat view is
-    /// usually framed (art round 32: everything below the gauges sat outside the 55° view).
-    public static let lookDown = 7.0 * Double.pi / 180
+    /// Pilot eye point, left seat (body axes: x forward, y right, z down; origin at the CG). Close to the panel, so the
+    /// instruments are large.
+    public static let eye = SIMD3<Double>(0.35, -0.26, -0.80)
+    /// Default view, below the horizon. 14° puts the whole flight display and the gauges in the frame with the
+    /// horizon in the upper third (7° left the display against the bottom edge).
+    public static let lookDown = 14.0 * Double.pi / 180
+    public static let verticalFOVDegrees = 62.0
 
     static let panelX = 1.12, panelTop = -0.40, panelBottom = 0.06, halfWidth = 0.54
     static let screenTilt = 12.0 * Double.pi / 180
 
-    /// PFD corners as the pilot sees them: top-left, top-right, bottom-right, bottom-left (body axes).
-    public static var pfdCorners: [SIMD3<Double>] {
-        let c = SIMD3(panelX - 0.006, eye.y, -0.235)
-        let w = 0.29, h = w * 10 / 16
-        let up = SIMD3(sin(screenTilt), 0, -cos(screenTilt)), right = SIMD3<Double>(0, 1, 0)
-        return [c - right * (w / 2) + up * (h / 2), c + right * (w / 2) + up * (h / 2),
-                c + right * (w / 2) - up * (h / 2), c - right * (w / 2) - up * (h / 2)]
+    /// Corners of the live instrument face (`CockpitPanel`) as the pilot sees them: top-left, top-right, bottom-right,
+    /// bottom-left (body axes). The flight display is straight ahead of the pilot.
+    public static var displayCorners: [SIMD3<Double>] {
+        let display = CockpitPanel.frame(.flightDisplay), scale = CockpitPanel.unitsPerMetre
+        let w = CockpitPanel.width / scale, h = CockpitPanel.height / scale
+        let left = eye.y - (display.x + display.width / 2) / scale
+        let up = SIMD3(sin(screenTilt), 0, -cos(screenTilt)) * (h / 2), right = SIMD3(0, w, 0)
+        let l = panel(left, -0.247) - SIMD3(0.006, 0, 0)
+        return [l + up, l + up + right, l - up + right, l - up]
+    }
+
+    /// The instrument under a point of the cockpit view. `x` and `y` run from -1 to 1, right and up from the centre.
+    public static func instrument(atX x: Double, y: Double, aspect: Double, look: HeadLook = HeadLook()) -> PanelInstrument? {
+        let t = tan(verticalFOVDegrees * Double.pi / 360), a = axes(look)
+        let ray = a.forward + a.right * (x * t * aspect) + a.up * (y * t)
+        let c = displayCorners, across = c[1] - c[0], down = c[3] - c[0]
+        let n = SIMD3(across.y * down.z - across.z * down.y, across.z * down.x - across.x * down.z, across.x * down.y - across.y * down.x)
+        let closing = (ray * n).sum()
+        guard abs(closing) > 1e-9 else { return nil }
+        let distance = ((c[0] - eye) * n).sum() / closing
+        guard distance > 0 else { return nil }
+        let p = eye + ray * distance - c[0]
+        return CockpitPanel.instrument(atU: (p * across).sum() / (across * across).sum(), v: (p * down).sum() / (down * down).sum())
+    }
+
+    /// The pilot's view axes in body axes.
+    static func axes(_ look: HeadLook, mouseYaw: Double = 0, mousePitch: Double = 0, lookDown: Double = Cockpit.lookDown) -> (forward: SIMD3<Double>, right: SIMD3<Double>, up: SIMD3<Double>) {
+        let yaw = min(HeadLook.maxYaw, max(-HeadLook.maxYaw, look.yaw + mouseYaw))
+        let down = lookDown - min(HeadLook.maxUp, max(-HeadLook.maxDown, look.pitch + mousePitch))
+        return (SIMD3(cos(down) * cos(yaw), cos(down) * sin(yaw), sin(down)), SIMD3(-sin(yaw), cos(yaw), 0),
+                SIMD3(sin(down) * cos(yaw), sin(down) * sin(yaw), -cos(down)))
     }
 
     /// Panel point at height z (top of the panel leans 12° forward like the screen).
@@ -127,109 +155,19 @@ public enum Cockpit {
 
         // Panel plane: right (+y), up and the normal toward the pilot.
         let t = screenTilt
-        let pr = V(0, 1, 0), pu = V(sin(t), 0, -cos(t)), pn = V(-cos(t), 0, -sin(t))
+        let pu = V(sin(t), 0, -cos(t)), pn = V(-cos(t), 0, -sin(t))
         func P(_ y: Double, _ z: Double, _ off: Double = 0) -> V { panel(y, z) + pn * off }
 
         // Panel face and the lower panel down to the firewall.
         shaded(panel(-w, panelTop), panel(w, panelTop), panel(w, panelBottom), panel(-w, panelBottom), panelCol * 1.6, nu: 16, nv: 8, ao: 0.30, grain: 0.14, seed: 2)   // crinkle finish (round 30)
         // Lower panel in a dark textured (crinkle) finish rather than flat black (round 30).
         shaded(panel(-w, panelBottom), panel(w, panelBottom), V(1.02, w, floorZ), V(1.02, -w, floorZ), shield * 3.2, nu: 16, nv: 8, ao: 0.4, grain: 0.18, seed: 3)
-        // PFD bezel (the screen itself is a separate textured quad).
-        let pc = pfdCorners.map { $0 - V(-0.002, 0, 0) }
-        let bez = 0.018
+        // Bezel around the live instrument face (the face itself is a separate textured quad).
+        let pc = displayCorners.map { $0 - V(-0.002, 0, 0) }
+        let bez = 0.012
         quad(pc[0] + V(0.001, -bez, -bez), pc[1] + V(0.001, bez, -bez), pc[2] + V(0.001, bez, bez), pc[3] + V(0.001, -bez, bez), black)
-        for (a, b) in [(0, 1), (1, 2), (2, 3), (3, 0)] { tube(pc[a] + V(0.003, 0, 0), pc[b] + V(0.003, 0, 0), 0.006, 0.006, sides: 4, chrome, .metal) }
+        for (a, b) in [(0, 1), (1, 2), (2, 3), (3, 0)] { tube(pc[a] + V(0.003, 0, 0), pc[b] + V(0.003, 0, 0), 0.004, 0.004, sides: 4, chrome, .metal) }
 
-        // A round gauge on the panel: bezel, black face, tick marks and a needle at `value` (0…1 over 270°).
-        func gauge(_ y: Double, _ z: Double, r: Double, value: Double, ticks: Int = 9, needle: SIMD3<Float> = white) {
-            let c = P(y, z, 0.004)
-            ring(c, pn, r, r * 1.16, sides: 28, chrome, .metal)
-            ring(c + pn * 0.003, pn, r * 1.16, r * 1.24, sides: 28, black)
-            disc(c + pn * 0.001, pn, r, sides: 28, SIMD3<Float>(0.018, 0.018, 0.020))
-            func dirAt(_ f: Double) -> V { let a = (-135 + 270 * f) * .pi / 180; return pr * sin(a) + pu * cos(a) }
-            for k in 0..<ticks {
-                let f = Double(k) / Double(ticks - 1), d = dirAt(f)
-                quad(c + pn * 0.002 + d * (r * 0.74) - cross(pn, d) * 0.0018, c + pn * 0.002 + d * (r * 0.74) + cross(pn, d) * 0.0018,
-                     c + pn * 0.002 + d * (r * 0.92) + cross(pn, d) * 0.0018, c + pn * 0.002 + d * (r * 0.92) - cross(pn, d) * 0.0018, white)
-            }
-            let nd = dirAt(value), side = cross(pn, nd)
-            let base = c + pn * 0.005
-            tri(base - side * 0.0035, base + side * 0.0035, base + nd * (r * 0.80), needle, .opaque)
-            disc(base + pn * 0.001, pn, r * 0.10, sides: 12, chrome, .metal)
-        }
-        // Engine and flight instruments right of the PFD, two small ones to its left.
-        let rows = [-0.305, -0.175]
-        let vals: [[Double]] = [[0.62, 0.35, 0.50], [0.72, 0.45, 0.30]]
-        for (ri, z) in rows.enumerated() {
-            for (ci, y) in [-0.035, 0.075, 0.185].enumerated() { gauge(y, z, r: 0.043, value: vals[ri][ci]) }
-        }
-        gauge(-0.475, -0.295, r: 0.033, value: 0.40, ticks: 7)
-        gauge(-0.475, -0.195, r: 0.033, value: 0.58, ticks: 7)
-        // Mounting screws at each gauge's corners and a small engraved placard under it (art round 46: the panel face
-        // is what the cockpit camera sees, and it read as a plain dark sheet between the instruments).
-        func fittings(_ y: Double, _ z: Double, r: Double) {
-            for (sy, sz) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let c = P(y + sy * r * 1.05, z + sz * r * 1.05, 0.003)
-                disc(c, pn, 0.0042, sides: 8, SIMD3<Float>(0.20, 0.20, 0.21), .metal)
-                quad(c + pn * 0.0005 + pr * 0.0035 - pu * 0.0006, c + pn * 0.0005 + pr * 0.0035 + pu * 0.0006,
-                     c + pn * 0.0005 - pr * 0.0035 + pu * 0.0006, c + pn * 0.0005 - pr * 0.0035 - pu * 0.0006, SIMD3<Float>(0.04, 0.04, 0.045))   // slot
-            }
-            let pz = z + r * 1.42, hw = r * 0.55, hh = 0.0055
-            quad(P(y - hw, pz - hh, 0.002), P(y + hw, pz - hh, 0.002), P(y + hw, pz + hh, 0.002), P(y - hw, pz + hh, 0.002), SIMD3<Float>(0.17, 0.17, 0.165))
-            for k in 0..<4 {                                                  // engraved lettering as short dark strokes
-                let x0 = y - hw * 0.7 + Double(k) * hw * 0.38
-                quad(P(x0, pz - 0.0022, 0.0025), P(x0 + hw * 0.24, pz - 0.0022, 0.0025), P(x0 + hw * 0.24, pz + 0.0022, 0.0025), P(x0, pz + 0.0022, 0.0025),
-                     SIMD3<Float>(0.03, 0.03, 0.03))
-            }
-        }
-        for z in rows { for y in [-0.035, 0.075, 0.185] { fittings(y, z, r: 0.043) } }
-        fittings(-0.475, -0.295, r: 0.033); fittings(-0.475, -0.195, r: 0.033)
-        // Eyeball air vent above the two small gauges: a dark housing with a chrome bezel and a ball nozzle
-        // turned a little toward the pilot, with a slotted face (art round 48: vents asked for on the panel).
-        do {
-            let c = P(-0.475, -0.368, 0.002)
-            // 1.4× (round 49: read correctly but too small to register).
-            ring(c, pn, 0.0225, 0.0295, sides: 28, chrome, .metal)
-            disc(c + pn * 0.0005, pn, 0.0225, sides: 28, SIMD3<Float>(0.012, 0.012, 0.013))
-            let aim = unit(pn + pr * 0.25 - pu * 0.15)
-            tube(c, c + aim * 0.015, 0.0175, 0.0155, sides: 16, SIMD3<Float>(0.06, 0.06, 0.065))
-            let face = c + aim * 0.016
-            disc(face, aim, 0.0155, sides: 16, SIMD3<Float>(0.02, 0.02, 0.022))
-            let (a1, a2) = perp(aim)
-            for k in -3...3 {                                                 // louvre slots
-                let o = a2 * (Double(k) * 0.0038), hl = 0.0115 * (1 - Double(k * k) / 14)
-                quad(face + aim * 0.0004 + o - a1 * hl - a2 * 0.0008, face + aim * 0.0004 + o + a1 * hl - a2 * 0.0008,
-                     face + aim * 0.0004 + o + a1 * hl + a2 * 0.0008, face + aim * 0.0004 + o - a1 * hl + a2 * 0.0008, SIMD3<Float>(0.13, 0.13, 0.135))
-            }
-        }
-        // Avionics stack: four units with a lit display, a row of keys and two knobs.
-        for k in 0..<4 {
-            let z0 = -0.385 + Double(k) * 0.055
-            let lo = P(0.275, z0, 0.001), hi = P(0.52, z0 + 0.048, 0.016)
-            let fx = min(lo.x, hi.x), zl = min(lo.z, hi.z), zh = max(lo.z, hi.z)
-            box(V(fx, lo.y, zl), V(max(lo.x, hi.x), hi.y, zh), black)
-            // The box is axis-aligned, so its face toward the pilot is the plane x = fx: the display, its
-            // digits, keys and knobs sit just in front of it (round 24: they were inside it, so the stack read
-            // as plain dark stripes). A lighter bezel frames each unit.
-            let f = fx - 0.0015, zc = (zl + zh) / 2
-            quad(V(f, lo.y + 0.004, zl + 0.003), V(f, hi.y - 0.004, zl + 0.003), V(f, hi.y - 0.004, zh - 0.003), V(f, lo.y + 0.004, zh - 0.003),
-                 SIMD3<Float>(0.075, 0.075, 0.08))
-            let lit = k % 2 == 0 ? SIMD3<Float>(0.05, 0.55, 0.20) : SIMD3<Float>(0.8, 0.45, 0.05)
-            quad(V(f - 0.001, 0.300, zc - 0.012), V(f - 0.001, 0.400, zc - 0.012), V(f - 0.001, 0.400, zc + 0.012), V(f - 0.001, 0.300, zc + 0.012),
-                 SIMD3<Float>(0.010, 0.012, 0.012))
-            for dgt in 0..<5 {                                                // seven-segment-like digits
-                let y0 = 0.308 + Double(dgt) * 0.018
-                quad(V(f - 0.002, y0, zc - 0.008), V(f - 0.002, y0 + 0.011, zc - 0.008), V(f - 0.002, y0 + 0.011, zc + 0.008), V(f - 0.002, y0, zc + 0.008),
-                     dgt == 2 ? lit * 0.25 : lit)
-            }
-            for (i, ky) in [0.43, 0.46, 0.49].enumerated() where i < 3 {
-                tube(V(f, ky, zc), V(f - 0.012, ky, zc), 0.0085, 0.0075, sides: 10, i == 2 ? chrome : SIMD3<Float>(0.03, 0.03, 0.033), .metal)
-                disc(V(f - 0.0125, ky, zc), V(-1, 0, 0), 0.0075, sides: 10, SIMD3<Float>(0.05, 0.05, 0.055))
-            }
-            for ky in [0.412, 0.506] {                                        // small keys beside the knobs
-                box(V(f - 0.004, ky - 0.006, zc - 0.004), V(f, ky + 0.006, zc + 0.004), SIMD3<Float>(0.12, 0.12, 0.13))
-            }
-        }
         // Switch row (toggle tips) and circuit-breaker row.
         for i in 0..<12 {
             let y = -0.47 + Double(i) * 0.085
@@ -266,6 +204,15 @@ public enum Cockpit {
             shaded(along(ta, b0, f0, -w + 0.02), along(ta, b1, f1, w - 0.02), along(tb, b1, f1, w - 0.02), along(tb, b0, f0, -w + 0.02),
                    shield * 2.95, nu: 24, nv: 2, ao: 0.6, grain: 0.04, seed: 31)
         }
+        // Firewall top: closes the opening between the glare shield's front edge and the inside of the cowling, whose
+        // back faces are not drawn from the cabin. The outline is the airframe's skin at the shield's front edge.
+        let skin: [(y: Double, z: Double)] = [(0, -0.529), (0.14, -0.527), (0.23, -0.521), (0.31, -0.507), (0.37, -0.487), (0.42, -0.461), (0.462, -0.428)]
+        for side in [-1.0, 1.0] {
+            for (p, q) in zip(skin, skin.dropFirst()) {
+                quad(V(gsFrontL.x, side * p.y, gsFrontL.z), V(gsFrontL.x, side * q.y, gsFrontL.z),
+                     V(gsFrontL.x, side * q.y, min(q.z, gsFrontL.z - 0.001)), V(gsFrontL.x, side * p.y, p.z), shield * 1.6)
+            }
+        }
         // Stitched seam along the glare shield's rear edge (a fine lighter line), as on a padded cover.
         for i in 0..<36 {
             let y0 = -w + 0.03 + Double(i) * (2 * w - 0.06) / 36
@@ -293,6 +240,8 @@ public enum Cockpit {
         for side in [-1.0, 1.0] {
             let y = side * (w + 0.02)
             shaded(V(panelX, y, panelTop), V(-1.1, y, panelTop), V(-1.1, y, floorZ), V(panelX, y, floorZ), door, nu: 10, nv: 6, ao: 0.35, grain: 0.05, seed: side > 0 ? 5 : 6)
+            // The side wall runs on past the panel's edge, so no daylight shows between the two.
+            quad(V(panelX, y, panelTop), V(1.27, y, panelTop), V(1.27, y, floorZ), V(panelX, y, floorZ), door * 0.6)
             box(V(-0.5, side > 0 ? y - 0.075 : y, -0.17), V(0.55, side > 0 ? y : y + 0.075, -0.10), trim)
             box(V(-1.1, side > 0 ? y - 0.07 : y, panelTop - 0.012), V(panelX, side > 0 ? y : y + 0.07, panelTop + 0.02), shield)
             // Door pocket and handle.
@@ -379,11 +328,9 @@ public enum Cockpit {
         slab(V(-1.04, 0, 0.18), V(-1.10, 0, -0.55), hw: 0.50, ht: 0.05, seatCol)
         // Yokes (pilot and co-pilot): shaft, rim as a ring of tubes, grips and a push-to-talk button.
         for y in [eye.y, -eye.y] {
-            // Hub ~0.5 m below the eye (was 0.69 m, below the 55° view): the yoke's upswept horns just show
-            // above the bottom edge, as from a trainer's left seat (art round 29: no yoke in view).
-            // The shaft leaves the panel below the PFD (round 30: at the PFD's height it covered the screen).
-            tube(V(panelX - 0.01, y, -0.11), V(0.88, y, -0.265), 0.016, 0.016, sides: 10, chrome, .metal)
-            let hub = V(0.86, y, -0.275)   // 1.5 cm lower than round 34: clears the PFD's bottom strip
+            // Low enough that the pilot sees the whole instrument face over it.
+            tube(V(panelX - 0.01, y, -0.06), V(0.88, y, -0.13), 0.016, 0.016, sides: 10, chrome, .metal)
+            let hub = V(0.86, y, -0.14)
             let n = 14
             for i in 0..<n {
                 let a0 = Double(i) / Double(n) * 2 * .pi, a1 = Double(i + 1) / Double(n) * 2 * .pi
@@ -404,11 +351,12 @@ public enum Cockpit {
 
 extension QuickFlightSession {
     /// In-cockpit camera: eye position, a look-at target and the up vector (banks with the aircraft).
-    public func cockpitCamera() -> (position: SIMD3<Double>, target: SIMD3<Double>, up: SIMD3<Double>) {
+    /// `look` turns the pilot's head from the default view; mouse-look adds to it.
+    public func cockpitCamera(look: HeadLook = HeadLook(), view: CockpitView = .standard) -> (position: SIMD3<Double>, target: SIMD3<Double>, up: SIMD3<Double>) {
         let c = bodyToENUColumns
         func toENU(_ b: SIMD3<Double>) -> SIMD3<Double> { c.0 * b.x + c.1 * b.y + c.2 * b.z }
-        let eye = positionENU + toENU(Cockpit.eye)
-        let fwd = toENU(SIMD3(cos(Cockpit.lookDown), 0, sin(Cockpit.lookDown)))
-        return (eye, eye + fwd * 50, toENU(SIMD3(-sin(Cockpit.lookDown), 0, cos(Cockpit.lookDown)) * -1))
+        let eye = positionENU + toENU(view.eye)
+        let a = Cockpit.axes(look, mouseYaw: lookYaw, mousePitch: lookPitch, lookDown: view.lookDown)
+        return (eye, eye + toENU(a.forward) * 50, toENU(a.up))
     }
 }

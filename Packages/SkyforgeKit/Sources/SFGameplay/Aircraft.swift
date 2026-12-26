@@ -9,6 +9,7 @@ import Foundation
 import SFMath
 import SFAtmosphere
 import SFFlightModel
+import SFInstruments
 
 public enum AircraftRole: String, Sendable, Codable, CaseIterable {
     case lightTrainer, tourer, aerobatic, jetTrainer, fighter, bush, airliner, businessJet
@@ -37,8 +38,11 @@ public struct EnvelopeLimits: Sendable, Codable, Equatable {
     public var nzMax: Double        // positive load factor limit (g)
     public var nzMin: Double        // negative load factor limit (g, negative)
     public var alphaLimit: Double   // angle-of-attack limit for the control law (rad)
-    public init(vne: Double, mmo: Double, vfe: Double, nzMax: Double, nzMin: Double, alphaLimit: Double) {
+    /// Maximum airspeed with the flaps at their first setting (m/s), where that is higher.
+    public var vfeFirstNotch: Double?
+    public init(vne: Double, mmo: Double, vfe: Double, nzMax: Double, nzMin: Double, alphaLimit: Double, vfeFirstNotch: Double? = nil) {
         self.vne = vne; self.mmo = mmo; self.vfe = vfe; self.nzMax = nzMax; self.nzMin = nzMin; self.alphaLimit = alphaLimit
+        self.vfeFirstNotch = vfeFirstNotch
     }
 }
 
@@ -73,6 +77,19 @@ public struct PlaneSpec: Sendable, Codable, Equatable, Identifiable {
         model.designStallSpeed(altitude: altitude, flaps: flaps)
     }
 
+    /// Speeds for the airspeed markings, in knots. The red line and the flap limit are the ones the envelope monitor
+    /// enforces. Only the SF-1 has a designed top of the green arc; the other propeller types use its ratio to the red
+    /// line, and jets have no caution range.
+    public var vSpeeds: VSpeeds {
+        if id == AircraftConfig.sf1Trainer.id { return .sf1Trainer }
+        if id == AircraftConfig.c172s.id { return VSpeeds(vso: 40, vs1: 48, vfe: 85, vno: 129, vne: 163, vx: 62, vy: 74, vr: 55) }
+        let k = Conv.msToKnots, base = VSpeeds.sf1Trainer
+        let vso = stallSpeed(flaps: 1) * k, vs1 = stallSpeed() * k, vne = limits.vne * k
+        let jet = config.propulsion?.kind == .turbojet
+        return VSpeeds(vso: vso, vs1: vs1, vfe: limits.vfe * k, vno: jet ? vne : vne * base.vno / base.vne, vne: vne,
+                       vx: vs1 * base.vx / base.vs1, vy: vs1 * base.vy / base.vs1, vr: rotateSpeed * k)
+    }
+
     /// Headline numbers for the selection screen.
     public struct Highlights: Sendable, Equatable {
         public var stallKnots: Double
@@ -103,7 +120,7 @@ public enum AircraftCatalog {
     public static let sf1Trainer = PlaneSpec(
         config: .sf1Trainer, role: .lightTrainer,
         summary: "Docile two-seat trainer. Forgiving stall, gentle handling: the place to start.",
-        limits: EnvelopeLimits(vne: 62, mmo: 0.3, vfe: 36, nzMax: 4.4, nzMin: -1.8, alphaLimit: 0.30),
+        limits: EnvelopeLimits(vne: 81.3, mmo: 0.3, vfe: 48.9, nzMax: 4.4, nzMin: -1.8, alphaLimit: 0.30),
         cruiseSpeed: 46, approachSpeed: 34, rotateSpeed: 28, approachFlaps: 0.5,
         flyByWire: false, armament: [], unlock: .none)
 
@@ -178,7 +195,16 @@ public enum AircraftCatalog {
         cruiseSpeed: 210, approachSpeed: 66, rotateSpeed: 60, approachFlaps: 1.0,
         flyByWire: false, armament: [], unlock: .medals(8))
 
-    public static let all: [PlaneSpec] = [sf1Trainer, sfCruiser, sfTwin, sfAerobat, sfT1Jet, sfF1Fighter, sfBushcat, sfNarrowbody, sfExecutive]
+    /// Speeds in the limits are calibrated (160 and 85 KCAS); the markings below are the handbook's indicated ones.
+    public static let c172s = PlaneSpec(
+        config: .c172s, role: .lightTrainer,
+        summary: "The four-seat trainer most pilots learn in. 180 hp, glass displays, every switch works.",
+        limits: EnvelopeLimits(vne: 160 * Conv.knotsToMS, mmo: 0.3, vfe: 85 * Conv.knotsToMS, nzMax: 3.8, nzMin: -1.52, alphaLimit: 0.30,
+                               vfeFirstNotch: 110 * Conv.knotsToMS),
+        cruiseSpeed: 57, approachSpeed: 34, rotateSpeed: 28.5, approachFlaps: 2.0 / 3,
+        flyByWire: false, armament: [], unlock: .none)
+
+    public static let all: [PlaneSpec] = [sf1Trainer, sfCruiser, sfTwin, sfAerobat, sfT1Jet, sfF1Fighter, sfBushcat, sfNarrowbody, sfExecutive, c172s]
 
     public static func spec(id: String) -> PlaneSpec? { all.first { $0.id == id } }
     public static var civil: [PlaneSpec] { all.filter { !$0.isMilitary } }

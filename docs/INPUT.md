@@ -14,15 +14,17 @@ gamepad) reports into one shared model. Nothing bypasses `InputMapper`.
 ## Control ID prefixes
 - `key.*` keyboard (e.g. `key.w`, `key.space`)
 - `gamepad.*` canonical IDs in `GamepadControl` (e.g. `gamepad.leftStick.y`, `gamepad.buttonA`)
-- `touch.*` touch stick, throttle, rudder (`touch.stick.x`, `touch.stick.y`, `touch.throttle`, `touch.rudder`), touch buttons as `touch.button.<name>`
-- `tilt.*` device tilt (`tilt.roll`, `tilt.pitch`)
+- `touch.*` touch stick, throttle, rudder (`touch.stick.x`, `touch.stick.y`, `touch.throttle`, `touch.rudder`), touch buttons as `touch.button.<name>` (flaps, brake, trim)
+- `tilt.*` device tilt (`tilt.roll`, `tilt.pitch`): the default steering on iPhone and iPad (`TouchLayout.tiltEnabled`)
 - `mouse.*` mouse controls (keyboard and mouse thread)
 - `joystick.*` or `hid.*` flight hardware (flight hardware thread)
 
 ## Rules
 - Controls are analog ([-1, 1]) or digital (pressed set). Triggers are analog with rest at -1.
 - New source: add an ID prefix, then add a `Binding` in a `BindingProfile`. Do not add new `FlightAxis` cases without telling the other threads.
-- Camera gestures are not axes. Use a separate struct.
+- Camera gestures are not axes. Use a separate struct (`ChaseCameraControl` outside, `HeadLook` in the cockpit).
+- Trim: the `trimUp` and `trimDown` actions run it while held (`QuickFlightSession.trimRate`), and the `elevatorTrim` axis carries a held keyboard or scroll position. The flight adds the two. Up is nose up.
+- Tilt: `TiltSteering` takes the hold at the start of a flight, at a restart and after Calibrate as level.
 - Rebinding: `BindingCapture` captures the next control. Keep the prefix rule above.
 
 ## Status

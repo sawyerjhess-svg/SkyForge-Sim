@@ -19,6 +19,8 @@ public struct SkyforgeRootView: View {
     @State private var showingInstruments = false
     @State private var flightAircraft = AircraftCatalog.sf1Trainer
     @State private var flightMission: MissionDefinition?
+    /// Set when the flight begins with every system off.
+    @State private var flightColdStart = false
     /// Set when the flight is a flight school lesson, so its result is recorded to the course.
     @State private var flightLesson: FlightLesson?
     @State private var showingTutorial = false
@@ -81,6 +83,13 @@ public struct SkyforgeRootView: View {
                             FlightSchoolView(isFlying: showingFlight, onStart: startLesson)
                         } label: {
                             SFHubRowLabel(title: "Flight school", subtitle: "Lessons and checkrides, in order", symbol: "book.closed")
+                        }
+                        .buttonStyle(.plain)
+                        Divider().padding(.leading, 60)
+                        Button {
+                            flightColdStart = true; flightLocation = .defaultStart; showingFlight = true
+                        } label: {
+                            SFHubRowLabel(title: "Cold start", subtitle: "On the runway with everything off", symbol: "power")
                         }
                         .buttonStyle(.plain)
                         Divider().padding(.leading, 60)
@@ -176,9 +185,9 @@ public struct SkyforgeRootView: View {
             }
             .navigationTitle("SKYFORGE")
             #if os(iOS)
-            .fullScreenCover(isPresented: $showingFlight) { QuickFlightView(location: flightLocation, aircraft: flightAircraft, mission: flightMission, lesson: flightLesson) }
+            .fullScreenCover(isPresented: $showingFlight) { QuickFlightView(location: flightLocation, aircraft: flightAircraft, mission: flightMission, lesson: flightLesson, coldAndDark: flightColdStart) }
             #else
-            .sheet(isPresented: $showingFlight) { QuickFlightView(location: flightLocation, aircraft: flightAircraft, mission: flightMission, lesson: flightLesson).frame(minWidth: 1100, minHeight: 700) }
+            .sheet(isPresented: $showingFlight) { QuickFlightView(location: flightLocation, aircraft: flightAircraft, mission: flightMission, lesson: flightLesson, coldAndDark: flightColdStart).frame(minWidth: 1100, minHeight: 700) }
             #endif
             .onAppear { if !tutorialCompleted { showingTutorial = true } }
             #if os(iOS)
@@ -187,7 +196,7 @@ public struct SkyforgeRootView: View {
             .sheet(isPresented: $showingTutorial, onDismiss: tutorialLeft) { tutorialScreen.frame(minWidth: 1100, minHeight: 700) }
             #endif
             .onChange(of: showingFlight) { _, isShowing in
-                if !isShowing { flightAircraft = AircraftCatalog.sf1Trainer; flightMission = nil; flightLesson = nil }   // plain Quick Flight buttons fly the SF-1
+                if !isShowing { flightAircraft = AircraftCatalog.sf1Trainer; flightMission = nil; flightLesson = nil; flightColdStart = false }   // plain Quick Flight buttons fly the SF-1
             }
             .sheet(isPresented: $showingInstruments) {
                 InstrumentDemoView()

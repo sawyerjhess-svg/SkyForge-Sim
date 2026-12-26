@@ -56,6 +56,15 @@ private func snap(ias: Double = 0, gs: Double = 0, agl: Double = 0, vs: Double =
         #expect(e.completed == TutorialLesson.allCases)
     }
 
+    @Test func instructionsNeverNameAKeyWithoutATouchControl() {
+        for lesson in TutorialLesson.allCases {
+            for text in [lesson.prompt] + lesson.hints {
+                #expect(!text.contains("press F"), "\(lesson): \(text)")
+                #expect(!text.contains("yoke"), "\(lesson): there is no yoke on screen: \(text)")
+            }
+        }
+    }
+
     @Test func confirmOnlyLessonsIgnoreFlying() {
         var e = TutorialEngine()
         e.update(snap(ias: 80, agl: 400, onGround: false), dt: 10)

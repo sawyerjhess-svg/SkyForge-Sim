@@ -76,4 +76,15 @@ import SFFlightModel
         for _ in 0..<3 { m.update(nz: 14, trueAirspeed: 100, mach: 0.3, flaps: 0, stalled: false, onGround: false, heightAGL: 3_000, sinkRate: 0, dt: 0.1) }
         #expect(m.structuralFailure)
     }
+
+    @Test func airspeedMarkingsMatchTheLimitsThatAreEnforced() {
+        for a in AircraftCatalog.all {
+            let v = a.vSpeeds, kt = 1 / 0.514_444
+            // The markings are indicated speeds, the limits calibrated ones.
+            func marked(_ ms: Double, flaps: Double) -> Double { a.config.airspeedCalibration?.indicated(calibratedKt: ms * kt, flaps: flaps) ?? ms * kt }
+            #expect(abs(v.vne - marked(a.limits.vne, flaps: 0)) < 1, "\(a.name) red line")
+            #expect(abs(v.vfe - marked(a.limits.vfe, flaps: 1)) < 1, "\(a.name) flap limit")
+            #expect(v.vso < v.vs1 && v.vs1 < v.vno && v.vno <= v.vne)
+        }
+    }
 }

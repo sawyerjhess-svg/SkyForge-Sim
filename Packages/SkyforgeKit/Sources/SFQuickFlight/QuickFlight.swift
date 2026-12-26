@@ -6,6 +6,7 @@ import Foundation
 import SFMath
 import SFAtmosphere
 import SFFlightModel
+import SFSystems
 import SFInstruments
 import SFInput
 import SFWorldGen
@@ -457,11 +458,15 @@ public struct QuickFlightSession: Sendable {
     /// Airframe icing index (0 clean … 1 heavily iced), driven from the weather each step.
     public private(set) var iceIndex: Double = 0
     private var weather: WeatherState?
+    /// The aircraft's switches, engines, fuel and power. The systems tab sets the controls here.
+    public var systems: AircraftSystems
+    /// Failures and speed brake set through `setInputs` or `place`, kept apart from what the systems add each step.
+    private var givenFailureMask = 0, givenSpeedbrake = 0.0
     public private(set) var state: AircraftState
     public private(set) var inputs = ControlInputs()
     public private(set) var instruments = InstrumentSystem()
     public var mapper = InputMapper(profiles: [.defaults, .touchDefaults, .keyboardMouseDefaults])
-    /// Mouse-look offsets for the chase camera (radians, and a fraction of view pitch). Decay to forward when released.
+    /// Mouse-look offsets for the chase and cockpit cameras (radians; the chase camera uses pitch as a fraction of view pitch). Decay to forward when released.
     public var lookYaw = 0.0
     public var lookPitch = 0.0
 
@@ -481,6 +486,12 @@ public struct QuickFlightSession: Sendable {
     public private(set) var time = 0.0
     private var accumulator = 0.0
     private var lastFlapAction = false
+    /// Trim run in by buttons (touch, gamepad). It adds to the trim axis (keyboard, scroll).
+    private var buttonTrim = 0.0
+    /// Total elevator trim in effect, -1 (nose down) … 1 (nose up).
+    public private(set) var elevatorTrim = 0.0
+    /// Trim travel per second while a trim button is held: a tap moves it about 1%, some 70 ft/min on the SF-1 at 90 kt.
+    public static let trimRate = 0.1
     public static let dt = 1.0 / 120
     /// Optional control filter applied to the pilot's inputs before each step (a fly-by-wire limiter).
     public var inputFilter: (@Sendable (ControlInputs, AircraftState, FlightOutputs) -> ControlInputs)?
@@ -488,18 +499,24 @@ public struct QuickFlightSession: Sendable {
     public var gearDownBelowSpeed: Double?
     /// Landing-gear travel: `inputs.gear` follows its position over time for retractable aircraft.
     public private(set) var gearActuator = GearActuator()
+    /// Where the flaps are (0 … 1); `inputs.flaps` is where the lever asks them to be.
+    public private(set) var flapPosition = 0.0
+    public var flapsMoving: Bool { abs(flapPosition - inputs.flaps) > 1e-6 && systems.flapsAvailable }
     /// Lowest point of the gear below the centre of gravity (m).
     public var gearHeight: Double { aircraft.gear.map { $0.position.z }.max() ?? 1.25 }
 
     /// - Parameters:
     ///   - aircraft: the aircraft to fly (default: the SF-1 Trainer).
+    ///   - coldAndDark: begin a `.runway` start with everything off and the parking brake set.
     ///   - approachSpeed: true airspeed (m/s) and `approachFlaps` for the `.final` start.
     public init(world: any FlightWorld = QuickFlightWorld(), start: QuickFlightStart = .runway,
                 aircraft: AircraftConfig = .sf1Trainer, approachSpeed: Double = 34, approachFlaps: Double = 0.5,
-                wind: SIMD3<Double> = .zero, weather: WeatherState? = nil) {
+                wind: SIMD3<Double> = .zero, weather: WeatherState? = nil, coldAndDark: Bool = false) {
         self.world = world
         self.aircraft = aircraft
         model = FlightModel(config: aircraft)
+        let layout = AircraftSystemsLayout(config: aircraft)
+        systems = coldAndDark && start == .runway ? AircraftSystems(coldAndDark: layout) : AircraftSystems(ready: layout)
         let gear = aircraft.gear.map { $0.position.z }.max() ?? 1.25
         self.weather = weather
         environment = FlightEnvironment(windNED: wind, temperatureOffset: weather?.isaDeviation ?? 0,
@@ -524,9 +541,18 @@ public struct QuickFlightSession: Sendable {
             inputs = trim.inputs
         }
         gearActuator = GearActuator(position: inputs.gear)
+        flapPosition = inputs.flaps
+        instruments.airspeedCalibration = aircraft.airspeedCalibration
+        instruments.data.maxFlapsDeg = aircraft.flapMax * 180 / .pi
+        instruments.data.maxRPM = aircraft.propulsion?.kind == .turbojet ? nil : aircraft.maxRPM
+        instruments.data.gear = aircraft.retractableGear ? inputs.gear : nil
+        keepGivenInputs()
+        systems.settle(altitudeFt: state.altitude / 0.3048)
     }
 
     public var data: InstrumentData { instruments.data }
+    /// Speeds marked on the airspeed instruments.
+    public mutating func setSpeeds(_ v: VSpeeds) { instruments.data.speeds = v }
     /// Aircraft position in world coordinates (x east, y north, z up).
     public var positionENU: SIMD3<Double> { SIMD3(state.positionNED.y, state.positionNED.x, -state.positionNED.z) }
     /// Columns of the body (x fwd, y right, z down) → world ENU rotation.
@@ -543,15 +569,21 @@ public struct QuickFlightSession: Sendable {
         // A NaN frame time would make the accumulator NaN for good (the fixed-step loop never runs again).
         guard !crashed, realDt.isFinite else { return }
         let out = mapper.evaluate(device, dt: realDt)
-        // Elevator trim (held keys or scroll with Option) offsets the pitch command.
-        inputs.elevator = min(1, max(-1, (out.axes[.pitch] ?? 0) + 0.5 * (out.axes[.elevatorTrim] ?? 0)))
+        // Elevator trim (buttons, held keys or scroll with Option) offsets the pitch command.
+        let axisTrim = out.axes[.elevatorTrim] ?? 0
+        let run = (out.actions.contains(.trimUp) ? 1.0 : 0) - (out.actions.contains(.trimDown) ? 1.0 : 0)
+        // Limit the total, so a button at the end of the travel responds as soon as it is reversed.
+        elevatorTrim = min(1, max(-1, axisTrim + buttonTrim + run * Self.trimRate * max(0, realDt)))
+        buttonTrim = elevatorTrim - axisTrim
+        inputs.elevator = min(1, max(-1, (out.axes[.pitch] ?? 0) + 0.5 * elevatorTrim))
         inputs.aileron = out.axes[.roll] ?? 0
         inputs.rudder = out.axes[.yaw] ?? 0
         if let t = out.axes[.throttle] { inputs.throttle = max(0, min(1, t)) }
         inputs.brakes = max(0, out.axes[.brakes] ?? 0)
         let flapEvent = out.actions.contains(.flapsDown) || out.actions.contains(.flapsUp)
-        if flapEvent && !lastFlapAction {
-            inputs.flaps = max(0, min(1, inputs.flaps + (out.actions.contains(.flapsDown) ? 0.5 : -0.5)))
+        if flapEvent && !lastFlapAction && systems.flapsAvailable {
+            let stops = aircraft.flapDetents, now = inputs.flaps
+            inputs.flaps = out.actions.contains(.flapsDown) ? (stops.first { $0 > now + 0.01 } ?? now) : (stops.last { $0 < now - 0.01 } ?? now)
         }
         lastFlapAction = flapEvent
         accumulator = min(accumulator + realDt, 8 * Self.dt)
@@ -561,33 +593,69 @@ public struct QuickFlightSession: Sendable {
         }
     }
 
-    /// Integrates airframe icing from the weather at the aircraft's altitude.
-    private mutating func updateIcing() {
-        guard let w = weather else { return }
+    /// Integrates airframe icing from the weather at the aircraft's altitude. Returns the liquid water there (g/m^3).
+    private mutating func updateIcing() -> Double {
+        guard let w = weather else { return 0 }
         let altitude = state.altitude + environment.originHeight
         let e = IcingConditions.exposure(altitude: altitude, isaDeviation: w.isaDeviation, cloudLayers: w.cloudLayers,
                                          visibilityMetres: w.visibilityMetres, precipitation: w.precipitation)
         let v = state.velocityBody
         let tas = (v.x * v.x + v.y * v.y + v.z * v.z).squareRoot()
         iceIndex = IcingModel.step(index: iceIndex, liquidWater: e.liquidWater, tas: tas, temperatureK: e.temperatureK, dt: Self.dt)
+        if systems.wingAntiIceWorking { iceIndex = max(0, iceIndex - Self.dt / 30) }
         environment.iceIndex = iceIndex
+        return e.liquidWater
+    }
+
+    private mutating func keepGivenInputs() {
+        // A caller may hand back `inputs` it read here, so leave out what the systems themselves put there.
+        givenFailureMask = inputs.engineFailureMask & ~systems.failureMask
+        givenSpeedbrake = inputs.speedbrake == systems.speedbrake ? 0 : inputs.speedbrake
     }
 
     /// One fixed simulation step with the current inputs.
     public mutating func step() {
-        updateIcing()
+        let liquidWater = updateIcing()
+        inputs.engineFailureMask = givenFailureMask | systems.failureMask
+        inputs.engineFeatherMask = systems.featherMask
+        inputs.enginePower = systems.enginePower
+        inputs.speedbrake = max(givenSpeedbrake, systems.speedbrake)
         var o = model.outputs(state, inputs: inputs, environment: environment)
-        if aircraft.retractableGear, let downBelow = gearDownBelowSpeed {
-            let commandDown = o.weightOnWheels || o.trueAirspeed < downBelow
+        let automaticGear = gearDownBelowSpeed.map { o.weightOnWheels || o.trueAirspeed < $0 }
+        if aircraft.retractableGear, systems.gearCanMove,
+           let commandDown = systems.gearCommandDown(onGround: o.weightOnWheels) ?? automaticGear {
             inputs.gear = gearActuator.update(commandDown: commandDown, dt: Self.dt)
             o = model.outputs(state, inputs: inputs, environment: environment)
         }
+        // `inputs.flaps` is the lever; the flaps follow at the speed of their motor.
+        if aircraft.flapTravelTime > 0 {
+            let step = Self.dt / aircraft.flapTravelTime, d = inputs.flaps - flapPosition
+            if systems.flapsAvailable { flapPosition = abs(d) <= step ? inputs.flaps : flapPosition + (d > 0 ? step : -step) }
+        } else { flapPosition = inputs.flaps }
         var applied = inputs
-        if let filter = inputFilter { applied = filter(inputs, state, o); o = model.outputs(state, inputs: applied, environment: environment) }
+        applied.flaps = flapPosition
+        if let filter = inputFilter { applied = filter(applied, state, o); o = model.outputs(state, inputs: applied, environment: environment) }
+        if systems.parkingBrake { applied.brakes = 1 }
         lastOutputs = o
+        let air = ISA.state(geometricAltitude: state.altitude + environment.originHeight, temperatureOffset: environment.temperatureOffset)
         let rho = ISA.state(geometricAltitude: state.altitude).density
-        instruments.update(state: state, outputs: o, environment: environment, inputs: applied,
-                           rpm: PropellerRPM.rpm(throttle: applied.throttle, trueAirspeed: o.trueAirspeed, density: rho, config: aircraft), dt: Self.dt)
+        systems.update(SystemsConditions(
+            throttle: applied.throttle,
+            steadyRPM: PropellerRPM.rpm(throttle: applied.throttle, trueAirspeed: o.trueAirspeed, density: rho, config: aircraft),
+            trueAirspeed: o.trueAirspeed, densityRatio: rho / ISA.seaLevelDensity, temperatureC: air.temperature - 273.15,
+            altitudeFt: state.altitude / 0.3048, liquidWater: liquidWater), dt: Self.dt)
+        instruments.pitotBlocked = systems.pitotBlocked
+        instruments.staticBlocked = systems.staticBlocked
+        instruments.update(state: state, outputs: o, environment: environment, inputs: applied, rpm: systems.engines[0].rpm, dt: Self.dt)
+        if systems.alternateStatic {
+            // Cabin air is at slightly lower pressure in flight, so the altimeter and airspeed read a little high.
+            let effect = min(1, o.trueAirspeed / 50)
+            instruments.data.indicatedAltitudeFt += 40 * effect
+            instruments.data.indicatedAirspeedKt += 3 * effect
+        }
+        instruments.data.trim = elevatorTrim
+        instruments.data.displayPowered = systems.avionicsPowered
+        if instruments.data.maxRPM == nil && !systems.engines[0].upToSpeed { instruments.data.power = 0 }
         let vBefore = state.velocityNED.z
         state = model.step(state, inputs: applied, environment: environment, dt: Self.dt)
         time += Self.dt
@@ -602,6 +670,9 @@ public struct QuickFlightSession: Sendable {
     public mutating func place(state s: AircraftState, inputs i: ControlInputs) {
         state = s
         inputs = i.sanitized
+        flapPosition = inputs.flaps
+        keepGivenInputs()
+        systems.settle(altitudeFt: s.altitude / 0.3048)
         gearActuator = GearActuator(position: inputs.gear, travelTime: gearActuator.travelTime)
         accumulator = 0
     }
@@ -616,7 +687,10 @@ public struct QuickFlightSession: Sendable {
     public mutating func setWakes(_ wakes: [WakeVortexPair]) { environment.wakes = wakes }
 
     /// Sets inputs directly (autopilots, tests).
-    public mutating func setInputs(_ i: ControlInputs) { inputs = i.sanitized }
+    public mutating func setInputs(_ i: ControlInputs) {
+        inputs = i.sanitized
+        keepGivenInputs()
+    }
 
     /// Chase camera: behind and above the aircraft along its track, looking slightly ahead.
     /// `orbit` swings the camera around the aircraft (radians, 0 = directly behind).

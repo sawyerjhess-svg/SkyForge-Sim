@@ -19,6 +19,10 @@ public struct ControlInputs: Sendable, Equatable, Codable {
     public var speedbrake: Double = 0 // 0 … 1
     /// Bit i set = engine i failed (engine 0 is the right-most).
     public var engineFailureMask: Int = 0
+    /// Bit i set = the propeller of failed engine i is feathered, which leaves almost none of its drag.
+    public var engineFeatherMask: Int = 0
+    /// Share of the throttle's power each engine makes (0 … 1), for engines that are leaned, on one magneto or iced.
+    public var enginePower = SIMD8<Double>(repeating: 1)
     public init() {}
     public init(elevator: Double = 0, aileron: Double = 0, rudder: Double = 0, throttle: Double = 0, flaps: Double = 0, brakes: Double = 0, elevatorTrim: Double = 0,
                 gear: Double = 1, speedbrake: Double = 0, engineFailureMask: Int = 0) {
@@ -28,6 +32,7 @@ public struct ControlInputs: Sendable, Equatable, Codable {
     }
     private enum CodingKeys: String, CodingKey {
         case elevator, aileron, rudder, throttle, flaps, brakes, elevatorTrim, gear, speedbrake, engineFailureMask
+        case engineFeatherMask, enginePower
     }
     /// Decodes with defaults for any missing key, so older recordings (without gear/speedbrake) still load.
     public init(from decoder: Decoder) throws {
@@ -42,14 +47,19 @@ public struct ControlInputs: Sendable, Equatable, Codable {
         gear = try c.decodeIfPresent(Double.self, forKey: .gear) ?? 1
         speedbrake = try c.decodeIfPresent(Double.self, forKey: .speedbrake) ?? 0
         engineFailureMask = try c.decodeIfPresent(Int.self, forKey: .engineFailureMask) ?? 0
+        engineFeatherMask = try c.decodeIfPresent(Int.self, forKey: .engineFeatherMask) ?? 0
+        enginePower = try c.decodeIfPresent(SIMD8<Double>.self, forKey: .enginePower) ?? SIMD8(repeating: 1)
     }
     /// Inputs clamped to their valid ranges (NaN becomes neutral).
     public var sanitized: ControlInputs {
         func c(_ x: Double, _ lo: Double, _ hi: Double) -> Double { x.isFinite ? min(hi, max(lo, x)) : 0 }
-        return ControlInputs(elevator: c(elevator, -1, 1), aileron: c(aileron, -1, 1), rudder: c(rudder, -1, 1),
+        var out = ControlInputs(elevator: c(elevator, -1, 1), aileron: c(aileron, -1, 1), rudder: c(rudder, -1, 1),
                              throttle: c(throttle, 0, 1), flaps: c(flaps, 0, 1), brakes: c(brakes, 0, 1),
                              elevatorTrim: c(elevatorTrim, -1, 1), gear: gear.isFinite ? c(gear, 0, 1) : 1,
                              speedbrake: c(speedbrake, 0, 1), engineFailureMask: engineFailureMask)
+        out.engineFeatherMask = engineFeatherMask
+        out.enginePower = enginePower.clamped(lowerBound: SIMD8(repeating: 0), upperBound: SIMD8(repeating: 1))   // NaN gives a bound
+        return out
     }
 }
 
@@ -148,6 +158,8 @@ struct StateDerivative {
 
 public struct FlightModel: Sendable {
     public let config: AircraftConfig
+    /// Drag area (m^2) of a stopped engine's fixed-pitch propeller on aircraft without a `PropulsionConfig`.
+    static let fixedPropDragArea = 0.4
     public init(config: AircraftConfig = .sf1Trainer) { self.config = config }
 
     // MARK: Forces and moments
@@ -247,10 +259,11 @@ public struct FlightModel: Sendable {
                 let y = p.enginePosition(i)
                 if (input.engineFailureMask >> i) & 1 == 1 {
                     let drag = 0.5 * atm.density * max(0, va.x) * max(0, va.x) * p.windmillDragArea
+                        * ((input.engineFeatherMask >> i) & 1 == 1 ? 0.1 : 1)
                     force.x -= drag
                     moment.z += y * drag
                 } else {
-                    let e = p.engineOutput(throttle: input.throttle, density: atm.density, altitude: altGeo,
+                    let e = p.engineOutput(throttle: input.throttle * input.enginePower[i], density: atm.density, altitude: altGeo,
                                            mach: out.mach, axialSpeed: va.x)
                     force.x += e.thrust
                     moment.z += -y * e.thrust - e.thrust * p.pFactorArm * alphaClamped
@@ -259,11 +272,14 @@ public struct FlightModel: Sendable {
                 }
             }
             out.thrust = thrustSum
+        } else if input.engineFailureMask & 1 == 1 {
+            // Stopped engine: the fixed-pitch propeller windmills. This drag area gives the SF-1 a glide of about 9 to 1.
+            force.x -= 0.5 * atm.density * max(0, va.x) * max(0, va.x) * Self.fixedPropDragArea
         } else {
             // Legacy: power lapse with density; thrust blends smoothly from the static value
             // (staticThrustPerWatt * P) to eta * P / V: T = eta P / sqrt(V^2 + V0^2), V0 = eta / k_static.
             let sigmaRho = atm.density / ISA.seaLevelDensity
-            let power = c.maxPower * input.throttle * pow(sigmaRho, 1.1)
+            let power = c.maxPower * input.throttle * input.enginePower[0] * pow(sigmaRho, 1.1)
             let etaMax = 0.80
             let v0 = etaMax / c.staticThrustPerWatt
             let vx = max(0, va.x)

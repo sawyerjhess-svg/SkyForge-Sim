@@ -79,7 +79,9 @@ public enum SteamGauges {
 
     public static func airspeed(_ b: inout DrawBuilder, center: Point2, radius: Double, kt: Double, v: VSpeeds) {
         begin(&b, center, radius)
-        let A = GaugeMath.airspeedAngle
+        // The 200 kt dial, renumbered up to 1,000 kt for faster aircraft.
+        let k = v.vne <= 190 ? 1.0 : (v.vne <= 380 ? 2 : (v.vne <= 760 ? 4 : 5))
+        func A(_ kt: Double) -> Double { GaugeMath.airspeedAngle(kt / k) }
         arcBand(&b, from: A(v.vso), to: A(v.vfe), inner: 0.78, outer: 0.85, P.marking)
         arcBand(&b, from: A(v.vs1), to: A(v.vno), inner: 0.86, outer: 0.95, P.green)
         arcBand(&b, from: A(v.vno), to: A(v.vne), inner: 0.86, outer: 0.95, P.yellow)
@@ -87,12 +89,12 @@ public enum SteamGauges {
         var s = 40.0
         while s <= 200 {
             let major = s.truncatingRemainder(dividingBy: 10) == 0
-            tick(&b, A(s), major ? 0.74 : 0.84, 0.96, major ? 0.026 : 0.014)
-            if s.truncatingRemainder(dividingBy: 20) == 0 { label(&b, String(Int(s)), cw: A(s), r: 0.58, size: 0.12) }
+            tick(&b, GaugeMath.airspeedAngle(s), major ? 0.74 : 0.84, 0.96, major ? 0.026 : 0.014)
+            if s.truncatingRemainder(dividingBy: 20) == 0 { label(&b, String(Int(s * k)), cw: GaugeMath.airspeedAngle(s), r: 0.56, size: 0.13) }
             s += 5
         }
-        b.text("AIRSPEED", at: Point2(0, 0.24), size: 0.062, P.marking)
-        b.text("KNOTS", at: Point2(0, -0.36), size: 0.07, P.marking)
+        b.text("AIRSPEED", at: Point2(0, 0.24), size: 0.075, P.marking)
+        b.text("KNOTS", at: Point2(0, -0.36), size: 0.085, P.marking)
         needle(&b, cw: A(kt), length: 0.9)
         hub(&b)
         end(&b)
@@ -118,8 +120,8 @@ public enum SteamGauges {
             let half = deg.truncatingRemainder(dividingBy: 10) == 0 ? 0.26 : 0.12
             b.line(Point2(-half, y), Point2(half, y), width: 0.018, P.marking)
             if deg.truncatingRemainder(dividingBy: 10) == 0 {
-                b.text(String(Int(abs(deg))), at: Point2(-half - 0.13, y - 0.035), size: 0.07, P.marking)
-                b.text(String(Int(abs(deg))), at: Point2(half + 0.13, y - 0.035), size: 0.07, P.marking)
+                b.text(String(Int(abs(deg))), at: Point2(-half - 0.14, y - 0.045), size: 0.09, P.marking)
+                b.text(String(Int(abs(deg))), at: Point2(half + 0.14, y - 0.045), size: 0.09, P.marking)
             }
         }
         // Bank pointer on the gimballed card.
@@ -181,7 +183,7 @@ public enum SteamGauges {
         }
         b.text("L", at: Point2(-0.62, -0.45), size: 0.1, P.marking)
         b.text("R", at: Point2(0.62, -0.45), size: 0.1, P.marking)
-        b.text("TURN COORDINATOR", at: Point2(0, 0.5), size: 0.06, P.marking)
+        b.text("TURN COORDINATOR", at: Point2(0, 0.5), size: 0.07, P.marking)
         b.text("2 MIN", at: Point2(0, -0.3), size: 0.07, P.marking)
         b.text("NO PITCH INFORMATION", at: Point2(0, 0.36), size: 0.042, P.marking.withAlpha(0.7))
         // Inclinometer tube.
@@ -263,19 +265,27 @@ public enum SteamGauges {
         RGBA(a.r + (c.r - a.r) * t, a.g + (c.g - a.g) * t, a.b + (c.b - a.b) * t, a.a + (c.a - a.a) * t)
     }
 
+    static func draw(_ gauge: PanelInstrument, _ b: inout DrawBuilder, _ input: InstrumentData, center: Point2, radius: Double) {
+        let d = PFD.sanitized(input)
+        switch gauge {
+        case .airspeed: airspeed(&b, center: center, radius: radius, kt: d.indicatedAirspeedKt, v: d.speeds)
+        case .attitude: attitude(&b, center: center, radius: radius, pitch: d.pitchDeg, roll: d.rollDeg)
+        case .altimeter: altimeter(&b, center: center, radius: radius, ft: d.indicatedAltitudeFt, kollsmanInHg: d.kollsmanInHg)
+        case .turnCoordinator: turnCoordinator(&b, center: center, radius: radius, turnRate: d.turnRateDegPerSec, ball: d.slipBall)
+        case .heading: heading(&b, center: center, radius: radius, heading: d.headingDeg)
+        case .verticalSpeed: verticalSpeed(&b, center: center, radius: radius, fpm: d.verticalSpeedFpm)
+        case .flightDisplay, .engine: break
+        }
+    }
+
     /// Classic 3×2 panel: ASI, AI, ALT / TC, HI, VSI. Size is 3:2.
-    public static func sixPack(_ d: InstrumentData, v: VSpeeds = .sf1Trainer, width: Double = 1500, height: Double = 1000) -> DrawList {
+    public static func sixPack(_ d: InstrumentData, width: Double = 1500, height: Double = 1000) -> DrawList {
         var b = DrawBuilder(width: width, height: height)
         b.rect(0, 0, width, height, P.panel)
         let cw = width / 3, ch = height / 2
-        let r = min(cw, ch) * 0.4
+        let r = min(cw, ch) * 0.42
         func c(_ i: Int, _ j: Int) -> Point2 { Point2(cw * (Double(i) + 0.5), height - ch * (Double(j) + 0.5)) }
-        airspeed(&b, center: c(0, 0), radius: r, kt: d.indicatedAirspeedKt, v: v)
-        attitude(&b, center: c(1, 0), radius: r, pitch: d.pitchDeg, roll: d.rollDeg)
-        altimeter(&b, center: c(2, 0), radius: r, ft: d.indicatedAltitudeFt, kollsmanInHg: d.kollsmanInHg)
-        turnCoordinator(&b, center: c(0, 1), radius: r, turnRate: d.turnRateDegPerSec, ball: d.slipBall)
-        heading(&b, center: c(1, 1), radius: r, heading: d.headingDeg)
-        verticalSpeed(&b, center: c(2, 1), radius: r, fpm: d.verticalSpeedFpm)
+        for (i, gauge) in PanelInstrument.sixPack.enumerated() { draw(gauge, &b, d, center: c(i % 3, i / 3), radius: r) }
         return b.list
     }
 }

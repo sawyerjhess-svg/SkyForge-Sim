@@ -208,3 +208,78 @@ import SFPreview
                                                          width: 320, height: 200))
     }
 }
+
+@Suite struct FlightReadoutTests {
+    @Test func stripShowsTheKeyNumbersInOrder() {
+        var d = InstrumentData()
+        d.indicatedAirspeedKt = 89.6; d.headingDeg = 359.7; d.indicatedAltitudeFt = 2_346; d.verticalSpeedFpm = 512; d.groundSpeedKt = 94.2
+        let strip = FlightReadout.strip(d)
+        #expect(strip.map(\.label) == ["SPEED", "HEADING", "ALTITUDE", "CLIMB", "GROUND"])
+        #expect(strip.map(\.value) == ["90", "360", "2350", "+500", "94"])
+        d.headingDeg = 7; d.verticalSpeedFpm = -20
+        #expect(FlightReadout.strip(d)[1].value == "007")
+        #expect(FlightReadout.strip(d)[3].value == "0")
+    }
+
+    @Test func badReadingsDoNotTrap() {
+        var d = InstrumentData()
+        d.indicatedAirspeedKt = .nan; d.headingDeg = -.infinity; d.indicatedAltitudeFt = .infinity
+        #expect(FlightReadout.strip(d).map(\.value) == ["0", "360", "0", "0", "0"])
+    }
+}
+
+@Suite struct CockpitPanelTests {
+    @Test func everyInstrumentRespondsToItsReading() {
+        let base = InstrumentScenario.climbingTurn(seconds: 5)
+        func changed(_ i: PanelInstrument, _ edit: (inout InstrumentData) -> Void) -> Bool {
+            var d = base
+            edit(&d)
+            return CockpitPanel.draw(i, d) != CockpitPanel.draw(i, base)
+        }
+        #expect(changed(.airspeed) { $0.indicatedAirspeedKt += 5 })
+        #expect(changed(.attitude) { $0.rollDeg += 5 })
+        #expect(changed(.attitude) { $0.pitchDeg += 2 })
+        #expect(changed(.altimeter) { $0.indicatedAltitudeFt += 20 })
+        #expect(changed(.turnCoordinator) { $0.turnRateDegPerSec += 1 })
+        #expect(changed(.turnCoordinator) { $0.slipBall += 0.2 })
+        #expect(changed(.heading) { $0.headingDeg += 3 })
+        #expect(changed(.verticalSpeed) { $0.verticalSpeedFpm += 100 })
+        #expect(changed(.engine) { $0.rpm += 100 })
+        #expect(changed(.engine) { $0.trim = 0.1 })
+        #expect(changed(.engine) { $0.flapsFraction = 1 })
+        #expect(changed(.flightDisplay) { $0.indicatedAirspeedKt += 5 })
+    }
+
+    @Test func theWholePanelHoldsEachInstrumentWhereATapFindsIt() {
+        for i in PanelInstrument.allCases {
+            let f = CockpitPanel.frame(i)
+            #expect(f.x >= 0 && f.y >= 0 && f.x + f.width <= CockpitPanel.width && f.y + f.height <= CockpitPanel.height)
+            #expect(CockpitPanel.instrument(atU: (f.x + f.width / 2) / CockpitPanel.width, v: (f.y + f.height / 2) / CockpitPanel.height) == i)
+        }
+        #expect(CockpitPanel.instrument(atU: 1.2, v: 0.5) == nil)
+    }
+
+    @Test func jetsShowPowerAndFastDialsKeepTheRedLineOnTheFace() {
+        var d = InstrumentData()
+        d.maxRPM = nil; d.power = 0.5
+        d.speeds = VSpeeds(vso: 110, vs1: 135, vfe: 230, vno: 875, vne: 875, vx: 160, vy: 190, vr: 130)
+        d.indicatedAirspeedKt = .nan; d.gear = 0.5
+        // Bad readings must not trap either.
+        #expect(!CockpitPanel.draw(d).commands.isEmpty)
+        var fast = d
+        d.indicatedAirspeedKt = 500; fast.indicatedAirspeedKt = 600
+        #expect(CockpitPanel.draw(.airspeed, d) != CockpitPanel.draw(.airspeed, fast), "the needle must not sit on the stop")
+    }
+
+    #if canImport(CoreGraphics)
+    @Test func coreGraphicsDrawsThePanelLikeTheReferenceRasterizer() throws {
+        let list = CockpitPanel.draw(InstrumentScenario.climbingTurn(seconds: 5))
+        let w = 1_056, h = 279
+        let fast = try #require(InstrumentBitmap.rgba(list, width: w, height: h))
+        let reference = Raster2D.render(list, width: w, height: h).bytes()
+        var total = 0
+        for p in 0..<(w * h) { for k in 0..<3 { total += abs(Int(fast[4 * p + k]) - Int(reference[3 * p + k])) } }
+        #expect(Double(total) / Double(w * h * 3) < 4, "same picture, the same way up")
+    }
+    #endif
+}
