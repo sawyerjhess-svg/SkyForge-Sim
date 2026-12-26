@@ -2219,7 +2219,7 @@ public enum WorldShaders {
         return o;
     }
 
-    constexpr sampler screenSampler(filter::linear, mip_filter::linear, address::clamp_to_edge, coord::normalized);
+    constexpr sampler screenSampler(filter::linear, mip_filter::linear, max_anisotropy(8), address::clamp_to_edge, coord::normalized);
 
     fragment float4 screen_fragment(ScreenVarying in [[stage_in]], constant WorldUniforms& u [[buffer(1)]],
                                     texture2d<float> screen [[texture(0)]]) {

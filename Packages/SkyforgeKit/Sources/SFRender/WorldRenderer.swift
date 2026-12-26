@@ -161,8 +161,12 @@ public final class WorldRenderer {
     private var cdlodTerrain: CDLODTerrain?
     private let shadowTreePipeline: MTLRenderPipelineState
     private let screenPipeline: MTLRenderPipelineState
-    private var cockpit: (buffer: MTLBuffer, count: Int, screen: MTLBuffer)?
-    private var cockpitScreen: MTLTexture?
+    private var cockpit: (buffer: MTLBuffer, count: Int)?
+    /// A live display in the cockpit. Its textures are used in turn, so an upload never touches the one a frame in
+    /// flight is reading.
+    private struct CockpitScreen { var quad: MTLBuffer; var textures: [MTLTexture] = []; var current: MTLTexture? }
+    private var cockpitScreens: [String: CockpitScreen] = [:]
+    private static let cockpitTexturesPerScreen = 4
     /// Draw from inside the cockpit: interior mesh, PFD screen, airframe back faces skipped.
     public var cockpitView = false {
         didSet { if oldValue != cockpitView { prevCullMvp = nil } }   // the Hi-Z history belongs to the other camera
@@ -961,27 +965,54 @@ public final class WorldRenderer {
         propDisc = prop.isEmpty ? nil : (try makeBuffer(Self.pack(soup, order: prop)), prop.count * 3)
     }
 
-    /// Cockpit interior (body axes, like the aircraft) and the display quad corners
-    /// (top-left, top-right, bottom-right, bottom-left as the pilot sees them).
+    /// Id of the display when a cockpit has only one.
+    public static let mainScreen = "main"
+
+    /// Cockpit interior (body axes, like the aircraft) with one display.
     public func setCockpit(_ soup: TriangleSoup, screen c: [SIMD3<Float>]) throws {
-        precondition(c.count == 4)
-        let uv: [SIMD2<Float>] = [SIMD2(0, 0), SIMD2(1, 0), SIMD2(1, 1), SIMD2(0, 1)]
-        var v: [Float] = []
-        for i in [0, 1, 2, 0, 2, 3] { v += [c[i].x, c[i].y, c[i].z, uv[i].x, uv[i].y] }
-        guard let sb = device.makeBuffer(bytes: v, length: v.count * 4, options: .storageModeShared) else { throw RendererError.commandQueue }
-        cockpit = (try makeBuffer(Self.pack(soup)), soup.triangleCount * 3, sb)
+        cockpit = (try makeBuffer(Self.pack(soup)), soup.triangleCount * 3)
+        try setCockpitScreens([(Self.mainScreen, c)])
     }
 
-    /// Uploads the cockpit display image (RGB8, gamma encoded, row 0 at the top).
-    public func updateCockpitScreen(rgb: [UInt8], width: Int, height: Int) {
-        if cockpitScreen?.width != width || cockpitScreen?.height != height {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: true)
-            d.usage = [.shaderRead]
-            cockpitScreen = device.makeTexture(descriptor: d)
+    /// Replaces the live cockpit displays. Each has an id and four corners in body axes (top-left, top-right,
+    /// bottom-right, bottom-left as the pilot sees them), and stays black until its first image.
+    public func setCockpitScreens(_ screens: [(id: String, corners: [SIMD3<Float>])]) throws {
+        let uv: [SIMD2<Float>] = [SIMD2(0, 0), SIMD2(1, 0), SIMD2(1, 1), SIMD2(0, 1)]
+        var out: [String: CockpitScreen] = [:]
+        for (id, c) in screens {
+            precondition(c.count == 4)
+            var v: [Float] = []
+            for i in [0, 1, 2, 0, 2, 3] { v += [c[i].x, c[i].y, c[i].z, uv[i].x, uv[i].y] }
+            guard let quad = device.makeBuffer(bytes: v, length: v.count * 4, options: .storageModeShared) else { throw RendererError.commandQueue }
+            out[id] = CockpitScreen(quad: quad)
         }
-        guard let t = cockpitScreen else { return }
+        cockpitScreens = out
+    }
+
+    /// Uploads a display's image (RGB8, gamma encoded, row 0 at the top).
+    public func updateCockpitScreen(id: String = WorldRenderer.mainScreen, rgb: [UInt8], width: Int, height: Int) {
+        guard width > 0, height > 0, rgb.count == width * height * 3 else { return }
         var rgba = [UInt8](repeating: 255, count: width * height * 4)
         for p in 0..<(width * height) { rgba[4 * p] = rgb[3 * p]; rgba[4 * p + 1] = rgb[3 * p + 1]; rgba[4 * p + 2] = rgb[3 * p + 2] }
+        updateCockpitScreen(id: id, rgba: rgba, width: width, height: height)
+    }
+
+    /// Uploads a display's image (RGBA8, gamma encoded, row 0 at the top). Images of any size are fine.
+    public func updateCockpitScreen(id: String = WorldRenderer.mainScreen, rgba: [UInt8], width: Int, height: Int) {
+        guard width > 0, height > 0, rgba.count == width * height * 4, var screen = cockpitScreens[id] else { return }
+        if screen.textures.first?.width != width || screen.textures.first?.height != height { screen.textures = [] }
+        let t: MTLTexture
+        if screen.textures.count < Self.cockpitTexturesPerScreen {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: true)
+            d.usage = [.shaderRead]
+            guard let new = device.makeTexture(descriptor: d) else { return }
+            t = new
+        } else {
+            t = screen.textures.removeFirst()
+        }
+        screen.textures.append(t)
+        screen.current = t
+        cockpitScreens[id] = screen
         t.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: rgba, bytesPerRow: width * 4)
         if let cmd = queue.makeCommandBuffer(), let blit = cmd.makeBlitCommandEncoder() {
             blit.generateMipmaps(for: t); blit.endEncoding(); cmd.commit()
@@ -1654,9 +1685,11 @@ public final class WorldRenderer {
                 enc.setFragmentBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: ck.count)
                 enc.setRenderPipelineState(screenPipeline)
-                enc.setVertexBuffer(ck.screen, offset: 0, index: 0)
-                enc.setFragmentTexture(cockpitScreen ?? dummy2D, index: 0)
-                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+                for screen in cockpitScreens.values {
+                    enc.setVertexBuffer(screen.quad, offset: 0, index: 0)
+                    enc.setFragmentTexture(screen.current ?? dummy2D, index: 0)
+                    enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+                }
                 enc.setRenderPipelineState(pipeline)
             }
             if let pdisc = propDisc {

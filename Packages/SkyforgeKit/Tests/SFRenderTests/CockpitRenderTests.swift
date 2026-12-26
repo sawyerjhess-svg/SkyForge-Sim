@@ -23,9 +23,9 @@ import SFInstruments
         let world = QuickFlightWorld()
         let s = QuickFlightSession(world: world, start: .runway)
         let r = try Self.renderer(world: world, cameraHeight: s.positionENU.z)
-        try r.setCockpit(Cockpit.mesh(), screen: Cockpit.pfdCorners.map { SIMD3<Float>(Float($0.x), Float($0.y), Float($0.z)) })
-        let pw = 512, ph = 320
-        r.updateCockpitScreen(rgb: Raster2D.render(PFD.draw(s.data, width: Double(pw), height: Double(ph)), width: pw, height: ph).bytes(),
+        try r.setCockpit(Cockpit.mesh(), screen: Cockpit.displayCorners.map { SIMD3<Float>(Float($0.x), Float($0.y), Float($0.z)) })
+        let pw = 1_584, ph = 419
+        r.updateCockpitScreen(rgb: Raster2D.render(CockpitPanel.draw(s.data), width: pw, height: ph).bytes(),
                               width: pw, height: ph)
         r.cockpitView = true
         let ck = s.cockpitCamera()
