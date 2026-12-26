@@ -11,6 +11,12 @@ public enum GaugeMath {
         return 30 + (v - 40) / 160 * 310
     }
 
+    /// The same dial for aircraft that reach 200 kt: 40–240 kt over 30°–340°.
+    public static func wideAirspeedAngle(_ kt: Double) -> Double {
+        let v = max(0, min(245, kt))
+        return v <= 40 ? v / 40 * 30 : 30 + (v - 40) / 200 * 310
+    }
+
     /// Altimeter hands (100 ft, 1,000 ft, 10,000 ft), each a full turn per 1,000/10,000/100,000 ft.
     public static func altimeterHands(_ ft: Double) -> (hundreds: Double, thousands: Double, tenThousands: Double) {
         func wrap(_ a: Double) -> Double { let r = a.truncatingRemainder(dividingBy: 360); return r < 0 ? r + 360 : r }

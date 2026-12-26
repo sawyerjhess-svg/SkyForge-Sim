@@ -281,7 +281,9 @@ enum SeminoleExterior {
             let q = P2(p.x, p.y)
             return min(S.segment(q, P2(-0.44, 0.86), P2(-0.44, 0.88)) - 0.215, S.box(q, P2(-0.44, 1.25), P2(0.115, 0.42), round: 0.05))
         }
-        let cut = opening(half.soup, depth: 0.14, wall: P.zinc, wallField: -0.45, well)
+        // Nothing of the wing inside the cabin.
+        let clear = half.soup.refined(maxEdge: 0.06) { $0.y < 0.64 }.split { p, _ in S.halfWidth(p.x, z: p.z, grow: -0.006) - p.y }.inside
+        let cut = opening(clear, depth: 0.14, wall: P.zinc, wallField: -0.45, well)
         var out = MeshKit()
         out.add(wingLivery(cut.skin)); out.add(cut.walls)
         out.add(sunk(cut.hole, 0.14).painted(P.zinc, .skin, field: -0.55))
@@ -710,7 +712,7 @@ enum SeminoleExterior {
         // Tail skid.
         k.use(P.steel, .metal); k.sweep([V(-4.86, 0, -0.18), V(-5.02, 0, -0.02), V(-5.16, 0, -0.05)], sides: 10) { _ in 0.010 }
         // Outside air thermometer through the windscreen, heater inlet on the nose.
-        k.use(P.chrome, .metal); let t = S.body(0.72).top; k.tube(V(0.72, 0.20, t + 0.05), V(0.80, 0.20, t - 0.02), 0.004)
+        k.use(P.chrome, .metal); let t = S.body(0.72).top; k.tube(V(0.735, 0.14, t + 0.018), V(0.77, 0.14, t - 0.028), 0.0032)
         k.use(P.black, .skin, -0.6); k.sphere(V(2.44, 0, -0.262), 0.045, sides: 16, scale: V(1.4, 1, 0.45))
     }
 }

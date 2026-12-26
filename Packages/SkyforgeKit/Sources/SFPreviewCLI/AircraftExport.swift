@@ -4,6 +4,7 @@ import Foundation
 import SFFlightModel
 import SFPreview
 import SFQuickFlight
+import SFInstruments
 
 enum AircraftExport {
     /// Vertex: position 3 × Int16 (0.2 mm steps), surface data Int8, material UInt8, normal 3 × Int8, pad, colour 3 × UInt8 (square root), pad.
@@ -59,6 +60,19 @@ enum AircraftExport {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try (vertices + indices).write(to: folder.appendingPathComponent("model.bin"))
         try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]).write(to: folder.appendingPathComponent("model.json"))
+        try faces(m, to: folder)
         print("sfpreview: \(m.id): \(m.triangleCount) triangles, \(vertexCount) vertices, \((vertices.count + indices.count) / 1024) KB")
+    }
+
+    /// Every instrument face as a picture, from a few seconds of the aircraft's own approach.
+    static func faces(_ m: AircraftModel, to folder: URL) throws {
+        var s = QuickFlightSession(world: QuickFlightWorld(), start: .final, aircraft: Seminole.config, approachSpeed: 45.3, approachFlaps: 0.625)
+        s.setSpeeds(.seminole)
+        for _ in 0..<480 { s.step() }
+        for f in m.screens {
+            guard let id = SeminolePanel.Screen(rawValue: f.id) else { continue }
+            let img = Raster2D.render(SeminolePanel.draw(id, s.data), width: f.pixelWidth, height: f.pixelHeight)
+            try PNGEncoder.encodeRGB(width: f.pixelWidth, height: f.pixelHeight, rgb: img.bytes()).write(to: folder.appendingPathComponent("face-\(f.id).png"))
+        }
     }
 }
