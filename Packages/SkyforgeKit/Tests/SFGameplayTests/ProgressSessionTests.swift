@@ -12,7 +12,7 @@ import SFFlightModel
 
     @Test func freshProgressUnlocksOnlyTheBasics() {
         let p = PlayerProgress()
-        #expect(p.unlockedAircraft.map(\.id) == [AircraftCatalog.sf1Trainer.id, AircraftCatalog.sfCruiser.id, AircraftCatalog.c172s.id])
+        #expect(p.unlockedAircraft.map(\.id) == [AircraftCatalog.sf1Trainer.id, AircraftCatalog.seminole.id, AircraftCatalog.sfCruiser.id, AircraftCatalog.c172s.id])
         #expect(p.unlockedMissions.map(\.id) == ["first-flight"])
     }
 

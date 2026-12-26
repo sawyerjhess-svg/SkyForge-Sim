@@ -257,7 +257,7 @@ enum SeminoleCockpit {
             }
             k.use(ink, .cabin); k.box(q(0, 0.60, 0.0058), V(0.0003, 0.0010, 0.0034), bevel: 0.0001, frame: (MeshKit.unit(toPilot - up * 0.226), right, MeshKit.unit(up + toPilot * 0.226)))
             b.parts.append(MovingPart(name: "\(r.name) switch", mesh: k.soup,
-                                      joints: [RigJoint(.rotate, .switch(r.id), pivot: o, axis: right, keys: [P2(0, -0.16), P2(1, 0.16)])], control: String(describing: r.control)))
+                                      joints: [RigJoint(.rotate, .switch(r.id), pivot: o, axis: right, keys: [P2(0, -0.16), P2(1, 0.16)])], control: r.id.hasPrefix("mag.") ? r.id : r.control.name))
         }
         // Circuit breakers on the right side of the lower panel: pop out when pulled.
         let breakers: [Circuit] = [.avionics, .gear, .fuelPumps, .starter, .lights, .pitotHeat, .alternatorField]
@@ -268,7 +268,7 @@ enum SeminoleCockpit {
             label(&b.body, names[i], y, z - 0.0175, size: 0.0037)
             var k = MeshKit(knob, .cabin, 0.4); k.lathe(at(y, z), toPilot, [P2(-0.004, 0.0058), P2(0.0062, 0.0058), P2(0.0074, 0.0048), P2(0.0074, 0)], sides: 18)
             text3(&k, "10", origin: at(y, z, 0.0077), right: right, up: up, normal: toPilot, size: 0.0036, colour: ink)
-            b.parts.append(MovingPart(name: "\(names[i]) breaker", mesh: k.soup, joints: [RigJoint(.slide, .switch("breaker.\(c.rawValue)"), axis: toPilot, keys: [P2(0, 0), P2(1, 0.007)])], control: String(describing: SystemControlID.breaker(c))))
+            b.parts.append(MovingPart(name: "\(names[i]) breaker", mesh: k.soup, joints: [RigJoint(.slide, .switch("breaker.\(c.rawValue)"), axis: toPilot, keys: [P2(0, 0), P2(1, 0.007)])], control: SystemControlID.breaker(c).name))
         }
         // Heater, alternate air and alternate static knobs below them.
         for (i, item) in [("heater", "HEATER", SystemControlID.cabinHeater), ("carbheat.1", "L CARB HT", .intakeHeat(1)), ("carbheat.0", "R CARB HT", .intakeHeat(0)), ("altstatic", "ALT STATIC", .alternateStatic)].enumerated() {
@@ -277,7 +277,7 @@ enum SeminoleCockpit {
             label(&b.body, item.1, y, z - 0.026, size: 0.0040)
             var k = MeshKit(P.steel, .metal); k.cylinder(at(y, z, -0.03), at(y, z, 0.014), 0.0032, sides: 12)
             k.use(knob, .cabin, 0.35); k.lathe(at(y, z, 0.012), toPilot, [P2(0, 0.006), P2(0.003, 0.0125), P2(0.010, 0.0130), P2(0.013, 0.0105), P2(0.013, 0)], sides: 24)
-            b.parts.append(MovingPart(name: "\(item.1) knob", mesh: k.soup, joints: [RigJoint(.slide, .switch(item.0), axis: toPilot, keys: [P2(0, 0), P2(1, 0.028)])], control: String(describing: item.2)))
+            b.parts.append(MovingPart(name: "\(item.1) knob", mesh: k.soup, joints: [RigJoint(.slide, .switch(item.0), axis: toPilot, keys: [P2(0, 0), P2(1, 0.028)])], control: item.2.name))
         }
     }
 
@@ -316,7 +316,7 @@ enum SeminoleCockpit {
                 }
                 text3(&m, i == 0 ? "L" : "R", origin: tip - n * (g.name == "THROTTLE" ? 0.0108 : 0.0158), right: across, up: d, normal: -n, size: 0.0085, colour: ink)
                 b.parts.append(MovingPart(name: "\(i == 0 ? "left" : "right") \(g.name.lowercased())", mesh: m.soup,
-                                          joints: [RigJoint(.rotate, g.channel(engine), pivot: o, axis: V(0, -1, 0), keys: [P2(0, 0), P2(1, 62 * .pi / 180)])], control: String(describing: g.control(engine))))
+                                          joints: [RigJoint(.rotate, g.channel(engine), pivot: o, axis: V(0, -1, 0), keys: [P2(0, 0), P2(1, 62 * .pi / 180)])], control: g.control(engine).name))
             }
             // Names on the panel above.
             label(&k, g.name, h.y + (g.y[0] + g.y[1]) / 2, -0.1085, size: 0.0056)
@@ -341,7 +341,7 @@ enum SeminoleCockpit {
         let c = at(y, z, 0.050)
         k.use(P.rubber, .cabin, 0.7); k.lathe(c - right * 0.0085, right, [P2(0, 0.011), P2(0.0012, 0.0165), P2(0.0050, 0.0190), P2(0.0120, 0.0190), P2(0.0158, 0.0165), P2(0.0170, 0.011)], sides: 32)
         k.use(P.white, .cabin, 0.4); for s in [-1.0, 1.0] { k.lathe(c, right * s, [P2(0.0080, 0.0112), P2(0.0092, 0.0100), P2(0.0070, 0.0050), P2(0.0084, 0)], sides: 24) }
-        b.parts.append(MovingPart(name: "gear lever", mesh: k.soup, joints: [RigJoint(.rotate, .gearLever, pivot: at(y, z, -0.012), axis: right, keys: [P2(0, 0.38), P2(1, -0.38)])], control: String(describing: SystemControlID.gear)))
+        b.parts.append(MovingPart(name: "gear lever", mesh: k.soup, joints: [RigJoint(.rotate, .gearLever, pivot: at(y, z, -0.012), axis: right, keys: [P2(0, -0.38), P2(1, 0.38)])], control: SystemControlID.gear.name))
 
         // Manual flap handle between the front seats: a bar that comes up a notch at a time.
         let p = V(0.02, 0, 0.255)
@@ -377,7 +377,7 @@ enum SeminoleCockpit {
             text3(&k, i == 0 ? "L COWL" : "R COWL", origin: o + V(0, 0, 0) - t * 0.052 + n * 0.0005, right: V(0, 1, 0), up: t, normal: n, size: 0.0058, colour: ink)
             var m = MeshKit(P.steel, .metal); m.cylinder(o - n * 0.01, o + n * 0.040, 0.0030, sides: 12)
             m.use(C(0.03, 0.10, 0.05), .cabin, 0.4); m.sphere(o + n * 0.046, 0.0105, sides: 20)
-            b.parts.append(MovingPart(name: "\(i == 0 ? "left" : "right") cowl flap lever", mesh: m.soup, joints: [RigJoint(.rotate, .switch("cowlflap.\(e)"), pivot: o - n * 0.02, axis: V(0, 1, 0), keys: [P2(0, 0.45), P2(1, -0.45)])], control: String(describing: SystemControlID.cowlFlaps(e))))
+            b.parts.append(MovingPart(name: "\(i == 0 ? "left" : "right") cowl flap lever", mesh: m.soup, joints: [RigJoint(.rotate, .switch("cowlflap.\(e)"), pivot: o - n * 0.02, axis: V(0, 1, 0), keys: [P2(0, 0.45), P2(1, -0.45)])], control: SystemControlID.cowlFlaps(e).name))
         }
         // Fuel selectors: ON forward, OFF in the middle, X-FEED aft.
         for (i, y) in [-0.045, 0.045].enumerated() {
@@ -393,7 +393,7 @@ enum SeminoleCockpit {
             m.box(o + t * 0.008 + n * 0.014, V(0.021, 0.0042, 0.006), bevel: 0.002, frame: (t, V(0, 1, 0), n))
             m.use(ink, .cabin); m.box(o + t * 0.020 + n * 0.0202, V(0.006, 0.0010, 0.0003), bevel: 0.0001, frame: (t, V(0, 1, 0), n))
             // Value: 0 off, 1 on, 2 crossfeed.
-            b.parts.append(MovingPart(name: "\(i == 0 ? "left" : "right") fuel selector", mesh: m.soup, joints: [RigJoint(.rotate, .switch("fuel.\(e)"), pivot: o, axis: n, keys: [P2(0, 0), P2(1, 0.9), P2(2, -0.9)])], control: String(describing: SystemControlID.fuelSelector(e))))
+            b.parts.append(MovingPart(name: "\(i == 0 ? "left" : "right") fuel selector", mesh: m.soup, joints: [RigJoint(.rotate, .switch("fuel.\(e)"), pivot: o, axis: n, keys: [P2(0, 0), P2(1, 0.9), P2(2, -0.9)])], control: SystemControlID.fuelSelector(e).name))
         }
         // Trim wheel and its pointer.
         let c = V(0.40, 0, 0.300)
@@ -432,7 +432,7 @@ enum SeminoleCockpit {
         // Pulled back it slides 15 cm toward the pilot; it turns 80 degrees each way.
         b.parts.append(MovingPart(name: s < 0 ? "left yoke" : "right yoke", mesh: k.soup, joints: [
             RigJoint(.rotate, .yokeRoll, pivot: c, axis: V(1, 0, 0), keys: [P2(-1, -80 * .pi / 180), P2(1, 80 * .pi / 180)]),
-            RigJoint(.slide, .yokePitch, axis: V(-1, 0, 0), keys: [P2(-1, -0.065), P2(1, 0.13)])]))
+            RigJoint(.slide, .yokePitch, axis: V(-1, 0, 0), keys: [P2(-1, -0.065), P2(0, 0), P2(1, 0.13)])]))
     }
 
     private static func pedals(_ s: Double, _ b: inout Build) {

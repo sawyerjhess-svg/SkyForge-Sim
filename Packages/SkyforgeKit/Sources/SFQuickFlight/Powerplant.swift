@@ -51,7 +51,7 @@ extension QuickFlightSession {
         plant.step(plant.engines.indices.map { engineControls($0, throttle: throttle, conditions: c) }, air: air, dt: Self.dt)
         for (i, e) in plant.engines.enumerated() {
             systems.report(engine: i, rpm: e.rpm, running: e.firing, oilPressurePSI: e.oilPSI, oilTemperatureF: e.oilFahrenheit,
-                           headTemperatureF: e.chtFahrenheit, fuelFlowGPH: e.fuelFlowGPH)
+                           headTemperatureF: e.chtFahrenheit, fuelFlowGPH: e.fuelFlowGPH, manifoldInHg: e.manifoldInHg, exhaustF: e.egtFahrenheit)
         }
         setPowerplant(plant)
     }

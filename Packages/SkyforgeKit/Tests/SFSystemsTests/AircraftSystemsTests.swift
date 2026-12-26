@@ -49,8 +49,12 @@ import SFFlightModel
         }
     }
 
+    /// Aircraft whose engines run in this model. The Seminole's are driven from outside, so its cold start is tested as a
+    /// whole flight in SeminoleFlightTests.
+    static let selfContained = AircraftConfig.catalog.filter { !AircraftSystemsLayout(config: $0).externalPowerplant }
+
     @Test func everyAircraftStartsFromColdByFollowingItsSteps() {
-        for config in AircraftConfig.catalog {
+        for config in Self.selfContained {
             var s = AircraftSystems(coldAndDark: AircraftSystemsLayout(config: config))
             let steps = followSteps(&s)
             #expect(s.nextStep == nil, "\(config.name) stuck at \(s.nextStep?.text ?? "")")
@@ -293,7 +297,7 @@ import SFFlightModel
     }
 
     @Test func startShareRisesFromSilenceToIdleThenEnds() {
-        for config in AircraftConfig.catalog {
+        for config in Self.selfContained {
             let layout = AircraftSystemsLayout(config: config)
             var s = AircraftSystems(coldAndDark: layout)
             #expect(s.engineStartShare == 0 && AircraftSystems(ready: layout).engineStartShare == nil)

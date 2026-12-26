@@ -19,6 +19,27 @@ extension SeminoleModel {
     /// Blade angle (deg) as the share of the travel from fine pitch to feather.
     public static func featherTravel(bladePitch: Double) -> Double { min(1, max(0, (bladePitch - 12.4) / 67.6)) }
 
+    /// What a tap does where it differs from the shared rules: one switch per magneto, a gear handle that leaves automatic
+    /// by going the other way, and cowl flaps with three positions. Nil leaves the control to `AircraftSystems.tapped`.
+    static func tapped(_ control: String, _ session: QuickFlightSession) -> (id: SystemControlID, value: Double)? {
+        let s = session.systems, parts = control.split(separator: ".")
+        if parts.count == 3, parts[0] == "mag", let i = Int(parts[1]), s.engines.indices.contains(i) {
+            let now = s.engines[i].magnetos
+            var left = now == .left || now == .both, right = now == .right || now == .both
+            if parts[2] == "left" { left.toggle() } else { right.toggle() }
+            let next: MagnetoSwitch = left ? (right ? .both : .left) : (right ? .right : .off)
+            return (.magnetos(i), Double(next.rawValue))
+        }
+        if control == SystemControlID.gear.name, s.gearLever == .automatic {
+            return (.gear, Double((session.inputs.gear > 0.5 ? GearLever.up : .down).rawValue))
+        }
+        if parts.count == 2, parts[0] == "cowlFlaps", let i = Int(parts[1]), s.engines.indices.contains(i) {
+            let now = s.engines[i].cowlFlaps
+            return (.cowlFlaps(i), now < 0.25 ? 0.5 : (now < 0.75 ? 1 : 0))
+        }
+        return nil
+    }
+
     /// Positions of the switches, knobs and selectors in the cabin.
     public static func targets(_ session: QuickFlightSession) -> [RigChannel: Double] {
         let s = session.systems

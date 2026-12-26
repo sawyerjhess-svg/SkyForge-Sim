@@ -336,12 +336,12 @@ enum SeminoleExterior {
         // Stiffening beads, as on the real pressed skins.
         for i in 0..<14 {
             let y = 0.80 + Double(i) * 0.20
-            seam(&flap, (0...10).map { let u = S.mix(0.83, 0.985, Double($0) / 10); return (S.wingPoint(y, u, side: -1), V(-0.2, 0, -1)) }, width: 0.006, colour: P.white * 0.72)
+            seam(&flap, (0...10).map { let u = S.mix(0.83, 0.985, Double($0) / 10); return (S.wingPoint(y, u, side: -1), MeshKit.unit(V(-0.2, 0, -1))) }, width: 0.006, colour: P.white * 0.72)
         }
         var ail = MeshKit(); ail.add(wingLivery(trailing(aileronY.0 + 0.006, aileronY.1 - 0.006, rows: 16, gap: 0.002)))
         for i in 0..<9 {
             let y = 3.65 + Double(i) * 0.20
-            seam(&ail, (0...10).map { let u = S.mix(0.83, 0.985, Double($0) / 10); return (S.wingPoint(y, u, side: -1), V(-0.2, 0, -1)) }, width: 0.006, colour: (y > 5.24 ? P.navy : P.white) * 0.72)
+            seam(&ail, (0...10).map { let u = S.mix(0.83, 0.985, Double($0) / 10); return (S.wingPoint(y, u, side: -1), MeshKit.unit(V(-0.2, 0, -1))) }, width: 0.006, colour: (y > 5.24 ? P.navy : P.white) * 0.72)
         }
         // Static wicks.
         ail.use(P.black, .skin, 0.8)
