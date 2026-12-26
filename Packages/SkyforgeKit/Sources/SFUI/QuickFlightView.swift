@@ -10,6 +10,7 @@ import SFWorldGen
 import SFPreview
 import SFInput
 import SFInstruments
+import SFSystems
 import SFQuickFlight
 import SFPerf
 import SFPlatform
@@ -103,6 +104,14 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     private var headLook = HeadLook()
     /// True when the head is turned from the default cockpit view, so the screen offers a way back.
     @Published private(set) var lookingAway = false
+    /// The aircraft's systems as the tab shows them, refreshed a few times a second and right after a switch moves.
+    @Published private(set) var systems: AircraftSystems
+    /// The systems tab is pulled out.
+    @Published var showingSystems = false
+    /// This flight began with everything off.
+    private var coldAndDark: Bool
+    /// Blade angle while the propeller turns slowly or stands still (rad).
+    private var propellerAngle = 0.4
     /// Time of day the player chose: sets the sun, sky, stars and exposure together.
     @Published var timeOfDay: FlightTimeOfDay = .day {
         didSet { if timeOfDay != oldValue { renderer?.setLighting(lightingForTimeOfDay()) } }
@@ -208,7 +217,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     let lesson: FlightLesson?
 
     init(start: QuickFlightStart, location: QuickFlightLocation, aircraft: PlaneSpec, mission: MissionDefinition?,
-         tutorial withTutorial: Bool = false, lesson: FlightLesson? = nil) {
+         tutorial withTutorial: Bool = false, lesson: FlightLesson? = nil, coldAndDark: Bool = false) {
         self.start = start
         self.location = location
         self.lesson = lesson
@@ -219,8 +228,12 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         controlFilter = filter
         let provisional = QuickFlightWorld()
         world = provisional
-        let built = Self.makeFlight(world: provisional, start: start, spec: aircraft, mission: mission, filter: filter)
+        let built = Self.makeFlight(world: provisional, start: start, spec: aircraft, mission: mission, filter: filter,
+                                    coldAndDark: coldAndDark)
         session = built.session
+        systems = built.session.systems
+        self.coldAndDark = coldAndDark
+        showingSystems = coldAndDark
         director = built.director
         tower = Self.makeTower(world: provisional, mission: mission, onRunway: start == .runway)
         super.init()
@@ -236,11 +249,12 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
 
     /// A flight session and director for a world: the aircraft, its wind and (for missions) the airborne start.
     private static func makeFlight(world: any FlightWorld, start: QuickFlightStart, spec: PlaneSpec,
-                                   mission: MissionDefinition?, filter: ControlFilter?) -> (session: QuickFlightSession, director: GameplayDirector) {
+                                   mission: MissionDefinition?, filter: ControlFilter?,
+                                   coldAndDark: Bool) -> (session: QuickFlightSession, director: GameplayDirector) {
         let frame = RunwayFrame(world: world)
         let wind = mission?.wind.windNED(runwayHeading: frame.heading) ?? .zero
         var s = QuickFlightSession(world: world, start: start, aircraft: spec.config, approachSpeed: spec.approachSpeed,
-                                   approachFlaps: spec.approachFlaps, wind: wind)
+                                   approachFlaps: spec.approachFlaps, wind: wind, coldAndDark: coldAndDark)
         if let m = mission {
             let (state, inputs) = GameplaySession.makeInitialState(spawn: m.spawn, aircraft: spec, frame: frame, wind: wind,
                                                                    terrain: FlightWorldTerrain(world))
@@ -262,8 +276,10 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     }
 
     private func resetFlight(_ start: QuickFlightStart) {
-        let built = Self.makeFlight(world: world, start: start, spec: spec, mission: mission, filter: controlFilter)
+        let built = Self.makeFlight(world: world, start: start, spec: spec, mission: mission, filter: controlFilter,
+                                    coldAndDark: coldAndDark)
         session = built.session
+        systems = session.systems
         director = built.director
         touchdownDetector = TouchdownDetector()
         careerRecorded = false   // a restarted free flight is a new flight, recorded at its own landing or crash
@@ -427,7 +443,18 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         }
     }
 
-    func restart(_ s: QuickFlightStart) {
+    /// Beginning with everything off is for free flight: lessons and missions start with the engine running.
+    var canStartCold: Bool { mission == nil && tutorial == nil }
+
+    /// Moves a switch or lever in the systems tab.
+    func setSystem(_ id: SystemControlID, to value: Double) {
+        session.systems.set(id, to: value)
+        systems = session.systems
+    }
+
+    func restart(_ s: QuickFlightStart, coldAndDark cold: Bool = false) {
+        coldAndDark = cold && canStartCold
+        if coldAndDark { showingSystems = true }
         resetFlight(mission == nil ? s : start)
         crashed = false
         flightID += 1
@@ -509,6 +536,25 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
             r.oceanWakes = wake.map { [$0] } ?? []
         }
         let c = session.bodyToENUColumns
+        let sys = session.systems
+        r.ownLights = AircraftLights.fitted(
+            AircraftLightSwitches(navigation: sys.lightIsLit(sys.navLights), strobes: sys.lightIsLit(sys.strobes),
+                                  beacon: sys.lightIsLit(sys.beacon), taxi: sys.lightIsLit(sys.taxiLight),
+                                  landing: sys.lightIsLit(sys.landingLight)),
+            at: r.aircraftLightPoints, time: session.time,
+            position: SIMD3(Float(session.positionENU.x), Float(session.positionENU.y), Float(session.positionENU.z)),
+            toWorld: { b in
+                let e = c.0 * Double(b.x) + c.1 * Double(b.y) + c.2 * Double(b.z)
+                return SIMD3(Float(e.x), Float(e.y), Float(e.z))
+            })
+        // The blur gives way to solid blades below 300 rpm.
+        if let rpm = sys.transientEngineSpeed {
+            propellerAngle = (propellerAngle + rpm / 60 * 2 * .pi * dt).truncatingRemainder(dividingBy: 2 * .pi)
+            r.propellerStillness = Float(1 - min(1, rpm / 300))
+        } else {
+            r.propellerStillness = 0
+        }
+        r.propellerAngle = Float(propellerAngle)
         // AI traffic: NED snapshots to ENU poses. Heading is NED (0 = north), so body x is (sin h, cos h, 0) in ENU.
         r.trafficPoses = (tower?.aircraftSnapshots ?? []).map { t in
             let h = t.heading
@@ -551,6 +597,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         if hudCounter % 2 == 0 {
             hud = session.data; crashed = session.crashed
             if trim != session.elevatorTrim { trim = session.elevatorTrim }
+            if hudCounter % 10 == 0 { systems = session.systems }
             stepTutorial()
             if mission != nil || !spec.armament.isEmpty { gameplayHUD = director.hud(mach: machNumber, time: session.time) }
         }
@@ -567,13 +614,16 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         let report = OwnshipReport(config: session.aircraft, positionNED: session.state.positionNED,
                                    velocityNED: session.state.velocityNED,
                                    onGround: session.lastOutputs?.weightOnWheels ?? false)
+        // The radio needs the avionics. The tower keeps working, and its last words show once the radio is on.
+        let radio = session.systems.avionicsPowered
         if let decided = tower?.step(dt: dt, ownship: report, wind: ATCWind(windNED: session.environment.windNED)) {
-            if atcVoice {
+            if atcVoice && radio {
                 for instruction in decided { speaker.speak(instruction.text) }
             }
-            atcLines = tower?.lines ?? []
-            ownshipPrompt = tower?.prompt
         }
+        let lines = radio ? tower?.lines ?? [] : [], prompt = radio ? tower?.prompt : nil
+        if atcLines != lines { atcLines = lines }
+        if ownshipPrompt != prompt { ownshipPrompt = prompt }
         session.setWakes(tower?.traffic.wakesNear(session.state.positionNED) ?? [])
     }
 
@@ -647,7 +697,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     private func updateAudio() {
         guard let audio, let outputs = session.lastOutputs else { return }
         audio.update(time: session.state.time, state: session.state, outputs: outputs,
-                     inputs: session.inputs, weather: .clear)
+                     inputs: session.inputs, weather: .clear, engineStart: session.systems.engineStartShare)
     }
 
     private func stepGameplay(dt: Double) {
@@ -748,10 +798,11 @@ public struct QuickFlightView: View {
 
     public init(start: QuickFlightStart = .runway, location: QuickFlightLocation = .skyWorld,
                 aircraft: PlaneSpec = AircraftCatalog.sf1Trainer, mission: MissionDefinition? = nil,
-                tutorial: Bool = false, lesson: FlightLesson? = nil, onTutorialFinished: (() -> Void)? = nil) {
+                tutorial: Bool = false, lesson: FlightLesson? = nil, coldAndDark: Bool = false, onTutorialFinished: (() -> Void)? = nil) {
         _controller = StateObject(wrappedValue: QuickFlightController(start: start, location: location,
                                                                       aircraft: aircraft, mission: mission,
-                                                                      tutorial: tutorial, lesson: lesson))
+                                                                      tutorial: tutorial, lesson: lesson,
+                                                                      coldAndDark: coldAndDark))
         self.onTutorialFinished = onTutorialFinished
     }
 
@@ -844,6 +895,9 @@ public struct QuickFlightView: View {
             Section("Restart") {
                 Button("On the runway") { controller.restart(.runway) }
                 Button("On a 3° final") { controller.restart(.final) }
+                if controller.canStartCold {
+                    Button("On the runway, everything off") { controller.restart(.runway, coldAndDark: true) }
+                }
             }
             Picker("Time of day", selection: $controller.timeOfDay) {
                 ForEach(FlightTimeOfDay.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -942,6 +996,11 @@ public struct QuickFlightView: View {
                         .font(.caption).padding(8).background(.black.opacity(0.4)).foregroundStyle(.white)
                 }
                 #endif
+            }
+            if controller.status == .ready {
+                SystemsTab(systems: controller.systems, isOpen: $controller.showingSystems, scale: controller.touchLayout.scale,
+                           edge: controller.touchLayout.stickSide == .right ? .trailing : .leading,
+                           set: { controller.setSystem($0, to: $1) })
             }
             switch controller.status {
             case .loading(let msg): ProgressView(msg).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))

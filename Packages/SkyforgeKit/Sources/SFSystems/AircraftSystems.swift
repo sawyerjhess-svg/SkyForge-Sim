@@ -226,6 +226,10 @@ public struct AircraftSystems: Sendable, Equatable {
         guard engines.allSatisfy({ !($0.running && $0.upToSpeed) }) else { return nil }
         return engines.map(\.rpm).max()
     }
+    /// The same speed as a share of idle, 0 … 1.
+    public var engineStartShare: Double? {
+        transientEngineSpeed.map { min(1, $0 / (layout.engineKind == .turbine ? Self.idleN2 : 700)) }
+    }
 
     // MARK: Outside engine model
 
