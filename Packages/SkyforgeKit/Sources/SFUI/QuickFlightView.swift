@@ -96,10 +96,22 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     @Published var crashed = false
     /// In-cockpit view (3D panel with a live SF-1000 PFD) instead of the chase camera.
     @Published var cockpit = false {
-        didSet { if cockpit != oldValue { headLook = HeadLook(); lookingAway = false; closeUp = nil } }
+        didSet { if cockpit != oldValue { headLook = HeadLook(); lookingAway = false; closeUp = nil; closeUpScreen = nil } }
     }
     /// The instrument shown large over the cockpit view, picked by a tap.
     @Published var closeUp: PanelInstrument?
+    /// The same for a display of a detailed cockpit, by its id.
+    @Published var closeUpScreen: String?
+    /// A detailed aircraft: its parts, what a tap reaches, the eye position and the displays.
+    private var rig: RigAnimator?
+    private var touchMap: CockpitTouchMap?
+    private(set) var cockpitView = CockpitView.standard
+    private var cockpitScreens: [CockpitScreen] = []
+    private var nextScreen = 0
+    private(set) var registration = ""
+    private var stallReed = false
+    /// When a tap on the ignition key lets go of the starter (flight time, s).
+    private var starterRelease: [Int: Double] = [:]
     /// Where the pilot is looking in the cockpit view, from drags on the screen.
     private var headLook = HeadLook()
     /// True when the head is turned from the default cockpit view, so the screen offers a way back.
@@ -282,6 +294,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         systems = session.systems
         director = built.director
         touchdownDetector = TouchdownDetector()
+        starterRelease = [:]
         careerRecorded = false   // a restarted free flight is a new flight, recorded at its own landing or crash
         gameplayHUD = nil; missionResult = nil; unlockMessage = nil; resultSaved = false
         fireHeld = false
@@ -302,12 +315,25 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     func dragChase(points: Double) { chaseControl.drag(points: points) }
 
     func dragHead(dx: Double, dy: Double, viewHeight: Double) {
-        headLook.drag(dx: dx, dy: dy, viewHeight: viewHeight, verticalFOVDegrees: Cockpit.verticalFOVDegrees)
+        headLook.drag(dx: dx, dy: dy, viewHeight: viewHeight, verticalFOVDegrees: cockpitView.verticalFOVDegrees)
     }
     func recentreHead() { headLook.recentre() }
-    /// Shows the tapped instrument large. A tap on the same one, or away from the panel, closes it.
+    /// Shows the tapped instrument large. A tap on the same one, or away from the panel, closes it. In a detailed
+    /// cockpit a tap on a switch works the switch.
     func tapCockpit(x: Double, y: Double, aspect: Double) {
         guard cockpit else { return }
+        if let map = touchMap {
+            if closeUpScreen != nil { closeUpScreen = nil; return }
+            switch map.hit(eye: cockpitView.eye, ray: cockpitView.ray(x: x, y: y, aspect: aspect, look: headLook)) {
+            case .screen(let id): closeUpScreen = id
+            case .control(let name):
+                guard let t = session.cockpitTap(name) else { return }
+                setSystem(t.id, to: t.value)
+                if case .starter(let i) = t.id { starterRelease[i] = session.time + 6 }
+            case nil: break
+            }
+            return
+        }
         let hit = Cockpit.instrument(atX: x, y: y, aspect: aspect, look: headLook)
         closeUp = hit == closeUp ? nil : hit
     }
@@ -363,12 +389,13 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         Task.detached(priority: .userInitiated) {
             let env = world.buildEnvironmentInstanced(detail: detail)
             let trees = RealWorldRenderData.trees(env.trees)
-            let aircraft = QuickFlightWorld.aircraftMesh(for: aircraftID)
+            let model = QuickFlightWorld.aircraftModel(for: aircraftID)
+            let aircraft = model == nil ? QuickFlightWorld.aircraftMesh(for: aircraftID) : nil
             await MainActor.run {
                 do {
                     try self.renderer?.setEnvironment(env.soup)
                     try self.renderer?.setTrees(trees)
-                    try self.renderer?.setAircraft(aircraft)
+                    try self.install(model, simple: aircraft)
                     self.status = .ready
                 } catch { self.status = .failed("Upload: \(error)") }
             }
@@ -402,11 +429,12 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
                 // Live sky from the nearest METAR (keyless aviationweather.gov); fair-weather cumulus if none answers.
                 let weather = await WeatherClouds.live(stations: stations, fieldElevation: region.runwayElevation,
                                                        service: METARService(transport: URLSessionTransport(), cache: cache))
-                let aircraft = QuickFlightWorld.aircraftMesh(for: aircraftID)
+                let model = QuickFlightWorld.aircraftModel(for: aircraftID)
+                let aircraft = model == nil ? QuickFlightWorld.aircraftMesh(for: aircraftID) : nil
                 await MainActor.run {
                     do {
                         try self.renderer?.applyRealAirport(data, fieldElevation: region.runwayElevation, clouds: weather?.layer)
-                        try self.renderer?.setAircraft(aircraft)
+                        try self.install(model, simple: aircraft)
                         self.world = region
                         self.realRegion = region
                         self.photoCrowns = data.photoCrowns
@@ -424,6 +452,44 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
                     self.loadSkyWorld(detail: self.skyWorldDetail)
                 }
             }
+        }
+    }
+
+    /// Uploads an aircraft: the detailed model with its cockpit, displays and moving parts, or the simple mesh.
+    private func install(_ model: AircraftModel?, simple: TriangleSoup?) throws {
+        if let model {
+            try renderer?.setAircraft(model: model)
+            rig = RigAnimator()
+            touchMap = CockpitTouchMap(model)
+            cockpitView = CockpitView(model)
+            cockpitScreens = model.screens
+            registration = model.registration
+            stallReed = model.stallReed
+        } else if let simple {
+            try renderer?.setAircraft(simple)
+        }
+    }
+
+    /// Draws the displays of a detailed cockpit off the main thread: the first (the flight display) every time, the
+    /// others in turn, since they change slowly.
+    private func refreshCockpitScreens() {
+        guard !pfdBusy, let first = cockpitScreens.first else { return }
+        pfdBusy = true
+        var due = [first]
+        if cockpitScreens.count > 1 {
+            nextScreen = nextScreen % (cockpitScreens.count - 1) + 1
+            due.append(cockpitScreens[nextScreen])
+        }
+        let flight = session, title = registration
+        Task.detached(priority: .userInitiated) {
+            for s in due {
+                let list = flight.cockpitDisplay(s.id, title: title)
+                let pixels = InstrumentBitmap.rgba(list, width: s.pixelWidth, height: s.pixelHeight)
+                await MainActor.run {
+                    if let pixels { self.renderer?.updateCockpitScreen(id: s.id, rgba: pixels, width: s.pixelWidth, height: s.pixelHeight) }
+                }
+            }
+            await MainActor.run { self.pfdBusy = false }
         }
     }
 
@@ -448,8 +514,11 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
 
     /// Moves a switch or lever in the systems tab.
     func setSystem(_ id: SystemControlID, to value: Double) {
+        let before = session.systems.value(id)
         session.systems.set(id, to: value)
         systems = session.systems
+        // One click for each switch that moved. Levers slide without a sound.
+        if systems.value(id) != before, let sound = ControlSound(for: id) { audio?.play(.control(sound)) }
     }
 
     func restart(_ s: QuickFlightStart, coldAndDark cold: Bool = false) {
@@ -501,6 +570,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         device.modifiers.formUnion(km.state.modifiers)
         session.applyLook(km.look, dt: dt)
         session.update(realDt: dt, device: device)
+        releaseStarters()
         stepGameplay(dt: dt)
         stepTraffic(dt: dt)
         updateAudio()
@@ -514,12 +584,13 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         if cockpit {
             headLook.step(dt: dt)
             if lookingAway == headLook.isCentred { lookingAway.toggle() }
-            let ck = session.cockpitCamera(look: headLook)
-            camera = WorldCamera(position: ck.position, target: ck.target, verticalFOVDeg: Cockpit.verticalFOVDegrees, up: ck.up, near: 0.05)
-            if hudCounter % 2 == 0 { refreshCockpitPFD() }
+            let ck = session.cockpitCamera(look: headLook, view: cockpitView)
+            camera = WorldCamera(position: ck.position, target: ck.target, verticalFOVDeg: cockpitView.verticalFOVDegrees, up: ck.up, near: 0.05)
+            if hudCounter % 2 == 0 { if cockpitScreens.isEmpty { refreshCockpitPFD() } else { refreshCockpitScreens() } }
         } else {
             let cam = session.chaseCamera(distance: chaseControl.distance, orbit: chaseControl.orbit)
             camera = WorldCamera(position: cam.position, target: cam.target)
+            if hudCounter % 30 == 0 { refreshCockpitScreens() }   // seen through the windows
         }
         // Round 5 ocean inputs, live each frame: wind from the flight environment and this aircraft as a wake on
         // water. ENU convention: x east, y north; headings are radians from east, counter-clockwise.
@@ -547,6 +618,10 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
                 let e = c.0 * Double(b.x) + c.1 * Double(b.y) + c.2 * Double(b.z)
                 return SIMD3(Float(e.x), Float(e.y), Float(e.z))
             })
+        if rig != nil {
+            session.animate(&rig!, dt: dt)
+            r.aircraftPose = rig!.pose
+        }
         // The blur gives way to solid blades below 300 rpm.
         if let rpm = sys.transientEngineSpeed {
             propellerAngle = (propellerAngle + rpm / 60 * 2 * .pi * dt).truncatingRemainder(dividingBy: 2 * .pi)
@@ -697,7 +772,23 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     private func updateAudio() {
         guard let audio, let outputs = session.lastOutputs else { return }
         audio.update(time: session.state.time, state: session.state, outputs: outputs,
-                     inputs: session.inputs, weather: .clear, engineStart: session.systems.engineStartShare)
+                     inputs: session.inputs, weather: .clear, engineStart: session.systems.engineStartShare,
+                     aircraft: pistonSound)
+    }
+
+    /// Engine and system sounds from the systems themselves, for piston aircraft. Jets keep the simpler path.
+    private var pistonSound: AircraftSoundState? {
+        guard session.systems.layout.engineKind == .piston else { return nil }
+        return AircraftSoundState(session.systems, throttle: session.inputs.throttle, stallHorn: stallReed ? .reed : .electric,
+                                  flapsMoving: session.flapsMoving, gearMoving: session.gearMoving)
+    }
+
+    /// A tap turns the key to start; it springs back when the engine runs or after a few seconds.
+    private func releaseStarters() {
+        for (i, end) in starterRelease where session.time > end || !session.systems.engines.indices.contains(i) || session.systems.engines[i].running {
+            starterRelease[i] = nil
+            setSystem(.starter(i), to: 0)
+        }
     }
 
     private func stepGameplay(dt: Double) {
@@ -890,6 +981,23 @@ public struct QuickFlightView: View {
         .padding(.bottom, 8)
     }
 
+    /// A tapped display of a detailed cockpit, the same way.
+    private func closeUp(screen id: String) -> some View {
+        GeometryReader { geo in
+            InstrumentCanvas(controller.session.cockpitDisplay(id, title: controller.registration))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .frame(maxWidth: geo.size.width * 0.62, maxHeight: geo.size.height * 0.80)
+                .contentShape(Rectangle())
+                .onTapGesture { controller.closeUpScreen = nil }
+                .accessibilityElement()
+                .accessibilityLabel(CockpitDisplays.title(id))
+                .accessibilityHint("Closes the close-up")
+                .accessibilityAddTraits(.isButton)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+        }
+        .padding(.bottom, 8)
+    }
+
     private var flightMenu: some View {
         Menu {
             Section("Restart") {
@@ -937,6 +1045,7 @@ public struct QuickFlightView: View {
                 .ignoresSafeArea()
             #endif
             if let instrument = controller.closeUp { closeUp(instrument) }
+            if let screen = controller.closeUpScreen { closeUp(screen: screen) }
             VStack {
                 topBar
                 if let hud = controller.gameplayHUD {

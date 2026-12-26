@@ -38,8 +38,11 @@ public struct EnvelopeLimits: Sendable, Codable, Equatable {
     public var nzMax: Double        // positive load factor limit (g)
     public var nzMin: Double        // negative load factor limit (g, negative)
     public var alphaLimit: Double   // angle-of-attack limit for the control law (rad)
-    public init(vne: Double, mmo: Double, vfe: Double, nzMax: Double, nzMin: Double, alphaLimit: Double) {
+    /// Maximum airspeed with the flaps at their first setting (m/s), where that is higher.
+    public var vfeFirstNotch: Double?
+    public init(vne: Double, mmo: Double, vfe: Double, nzMax: Double, nzMin: Double, alphaLimit: Double, vfeFirstNotch: Double? = nil) {
         self.vne = vne; self.mmo = mmo; self.vfe = vfe; self.nzMax = nzMax; self.nzMin = nzMin; self.alphaLimit = alphaLimit
+        self.vfeFirstNotch = vfeFirstNotch
     }
 }
 
@@ -196,7 +199,8 @@ public enum AircraftCatalog {
     public static let c172s = PlaneSpec(
         config: .c172s, role: .lightTrainer,
         summary: "The four-seat trainer most pilots learn in. 180 hp, glass displays, every switch works.",
-        limits: EnvelopeLimits(vne: 160 * Conv.knotsToMS, mmo: 0.3, vfe: 85 * Conv.knotsToMS, nzMax: 3.8, nzMin: -1.52, alphaLimit: 0.30),
+        limits: EnvelopeLimits(vne: 160 * Conv.knotsToMS, mmo: 0.3, vfe: 85 * Conv.knotsToMS, nzMax: 3.8, nzMin: -1.52, alphaLimit: 0.30,
+                               vfeFirstNotch: 110 * Conv.knotsToMS),
         cruiseSpeed: 57, approachSpeed: 34, rotateSpeed: 28.5, approachFlaps: 2.0 / 3,
         flyByWire: false, armament: [], unlock: .none)
 

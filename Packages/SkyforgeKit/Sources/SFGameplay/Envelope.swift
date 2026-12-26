@@ -92,7 +92,7 @@ public struct EnvelopeMonitor: Sendable {
         if stalled && !onGround { w.insert(.stall) }
         if v > limits.vne { w.insert(.overspeed) }
         if mach > limits.mmo { w.insert(.overMach) }
-        if flaps > 0.05 && v > limits.vfe { w.insert(.flapOverspeed) }
+        if flaps > 0.05 && v > (flaps <= 0.34 ? limits.vfeFirstNotch ?? limits.vfe : limits.vfe) { w.insert(.flapOverspeed) }
         if nz > limits.nzMax { w.insert(.overG) }
         if nz < limits.nzMin { w.insert(.negativeG) }
         // Terrain: under 8 s to impact at the present sink rate and low.

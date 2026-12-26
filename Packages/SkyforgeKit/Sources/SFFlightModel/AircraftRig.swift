@@ -185,6 +185,9 @@ public struct RigAnimator: Sendable {
 
     public init(targets: [RigChannel: Double] = [:]) { self.targets = targets; pose.values = targets }
 
+    /// Places an instrument needle directly.
+    public mutating func setNeedle(_ id: String, _ value: Double) { pose[.needle(id)] = value }
+
     /// - Parameters:
     ///   - flapTravel: actual flap position 0 … 1 (the lever can lead it); nil follows `inputs.flaps`.
     ///   - compression: gear compression (m) per leg, from the flight model.

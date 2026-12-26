@@ -16,7 +16,7 @@ extension AircraftConfig {
         a.cD0 = 0.0303; a.cDFlap = 0.052; a.oswald = 0.84
         // The derivatives are per radian of `aileronMax`; the mean of 20° up and 15° down does the work.
         a.clAileron = 0.178 * 17.5 / 20
-        a.cmElevator = -1.16
+        a.cmElevator = -1.28
         var p = PropulsionConfig(kind: .piston, engineCount: 1)
         p.powerPerEngine = 134_226                    // 180 hp
         p.staticThrustPerWatt = 0.0215; p.propEfficiency = 0.80
