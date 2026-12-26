@@ -228,7 +228,7 @@ public struct FlightModel: Sendable {
             cL += a.cLQ * qh + a.cLElevator * de
             let k = phi / (Double.pi * a.oswald * c.aspectRatio)
             let cD = a.cD0 + a.cDFlap * flaps + a.cDGear * gearPos + a.cDSpeedbrake * input.speedbrake
-                + mp.waveDrag + IcingModel.dragIncrement(iceFrac) + k * cL * cL + sigma * 1.2 * sa * sa
+                + a.cDBeta * beta * beta + a.cDRudder * dr * dr + mp.waveDrag + IcingModel.dragIncrement(iceFrac) + k * cL * cL + sigma * 1.2 * sa * sa
             let cY = a.cYBeta * beta + a.cYRudder * dr
             let cl = a.clBeta * beta + a.clP * ph + a.clR * rh + a.clAileron * da + a.clRudder * dr
                 + sigma * (c.stall.autorotation * (-a.clP) * ph + c.stall.wingDropGain * beta)

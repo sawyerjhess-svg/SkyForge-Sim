@@ -91,7 +91,7 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
         public var governorRate = 14.0                // deg/s, most the governor can move the blades
         public var inertia = 1.75                     // kg m2, propeller and crankshaft
         /// Thrust left after the nacelle blocks part of the slipstream.
-        public var installation = 0.93
+        public var installation = 0.90
         public var rotation = 1.0                     // +1 clockwise from the cockpit
         public init() {}
     }

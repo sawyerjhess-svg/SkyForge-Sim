@@ -19,6 +19,8 @@ public struct AeroCoefficients: Sendable, Codable, Equatable {
     public var cDGear: Double = 0.0            // extended gear (retractable types); fixed gear is in cD0
     public var cDSpeedbrake: Double = 0.0      // full speed-brake increment
     public var oswald: Double = 0.75
+    public var cDBeta: Double = 0.0            // per rad^2 of sideslip
+    public var cDRudder: Double = 0.0          // per rad^2 of rudder deflection
     // Side force
     public var cYBeta: Double = -0.31
     public var cYRudder: Double = 0.187

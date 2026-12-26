@@ -49,12 +49,13 @@ public enum Seminole {
         var a = AeroCoefficients()
         a.cL0 = 0.26; a.cLAlpha = 5.0; a.cLQ = 4.2; a.cLElevator = 0.62; a.cLFlap = 0.62
         a.cLMaxClean = 1.52; a.cLMaxFlaps = 1.80
-        a.cD0 = 0.0290; a.cDGear = 0.017; a.cDFlap = 0.062; a.oswald = 0.64
+        a.cD0 = 0.0318; a.cDGear = 0.017; a.cDFlap = 0.062; a.oswald = 0.55
+        a.cDBeta = 0.35; a.cDRudder = 0.12
         a.cYBeta = -0.45; a.cYRudder = 0.20
         // The all-moving T-tail sits above the propeller wash.
         a.cm0 = 0.035; a.cmAlpha = -1.05; a.cmQ = -14.5; a.cmAlphaDot = -5.0; a.cmElevator = -2.35; a.cmFlap = -0.06
         a.clBeta = -0.095; a.clP = -0.48; a.clR = 0.10; a.clAileron = 0.165; a.clRudder = 0.012
-        a.cnBeta = 0.085; a.cnP = -0.03; a.cnR = -0.13; a.cnAileron = -0.006; a.cnRudder = -0.085
+        a.cnBeta = 0.085; a.cnP = -0.03; a.cnR = -0.13; a.cnAileron = -0.006; a.cnRudder = -0.078
 
         var p = PropulsionConfig(kind: .piston, engineCount: 2, engineSpanOffset: engineOffset)
         p.powerPerEngine = 134_226           // 180 hp [E]
