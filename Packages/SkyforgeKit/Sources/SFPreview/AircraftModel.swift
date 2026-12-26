@@ -71,6 +71,20 @@ public struct AircraftModel: Sendable {
         self.landingLight = landingLight
     }
 
+    /// Moves the whole aircraft, hinges and displays included, relative to its centre of gravity.
+    public mutating func move(_ d: SIMD3<Double>) {
+        let f = SIMD3(Float(d.x), Float(d.y), Float(d.z))
+        func shift(_ s: inout TriangleSoup) { for i in s.positions.indices { s.positions[i] += f } }
+        func shift(_ p: inout MovingPart) { shift(&p.mesh); for i in p.joints.indices { p.joints[i].pivot += d } }
+        shift(&exterior); shift(&cabin)
+        for i in exteriorParts.indices { shift(&exteriorParts[i]) }
+        for i in cabinParts.indices { shift(&cabinParts[i]) }
+        for i in screens.indices { for j in screens[i].corners.indices { screens[i].corners[j] += d } }
+        for i in propellers.indices { propellers[i].centre += d }
+        eye += d
+        if let l = landingLight { landingLight = l + d }
+    }
+
     public var triangleCount: Int {
         exterior.triangleCount + cabin.triangleCount + (exteriorParts + cabinParts).reduce(0) { $0 + $1.mesh.triangleCount }
     }

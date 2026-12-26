@@ -7,7 +7,7 @@ import SFInstruments
 import SFPreview
 
 extension Cessna172 {
-    static let eye = V(0.085, -0.275, -0.70)
+    static let eye = V(0.055, -0.265, -0.705)
     static let panelX = 0.640, floorZ = 0.335
     static let trim = C(0.060, 0.060, 0.063), panelGrey = C(0.185, 0.185, 0.182), liner = C(0.50, 0.48, 0.44), doorTrim = C(0.235, 0.215, 0.190)
     static let leather = C(0.150, 0.120, 0.095), leatherDark = C(0.060, 0.052, 0.046), carpet = C(0.052, 0.054, 0.060), ink = C(0.80, 0.80, 0.78)
