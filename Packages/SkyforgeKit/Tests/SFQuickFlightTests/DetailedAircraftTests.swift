@@ -53,6 +53,36 @@ import SFSystems
         #expect(SystemControlID(name: "generator") == nil && SystemControlID(name: "breaker.nothing") == nil && SystemControlID(name: "") == nil)
     }
 
+    /// Looking steeply down past a window sill must meet the cabin or the glass. The airframe's inner faces are not
+    /// drawn from the cabin, so a gap between the liner and the skin there shows the ground through the airplane.
+    @Test func noDaylightUnderTheWindowSills() {
+        let cabin = Self.model.cabin, glass = Self.model.exterior, eye = SIMD3<Float>(Self.model.eye)
+        var open: [SIMD3<Float>] = []
+        for azimuth in stride(from: Float(-94), through: -40, by: 3) {
+            for elevation in stride(from: Float(-49), through: -34, by: 1) {
+                let a = azimuth * .pi / 180, e = elevation * .pi / 180
+                open.append(SIMD3(cos(e) * cos(a), cos(e) * sin(a), -sin(e)))
+            }
+        }
+        func cross(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> SIMD3<Float> {
+            SIMD3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+        }
+        for (soup, glassOnly) in [(cabin, false), (glass, true)] {
+            for t in 0..<soup.triangleCount where !glassOnly || soup.material[t] == .canopy {
+                let p = soup.positions[3 * t]
+                guard p.y < -0.2, p.z > -0.9, p.x > -1.2 else { continue }
+                let u = soup.positions[3 * t + 1] - p, v = soup.positions[3 * t + 2] - p, s = eye - p, q = cross(s, u)
+                open.removeAll { d in
+                    let h = cross(d, v), det = (u * h).sum()
+                    guard abs(det) > 1e-12 else { return false }
+                    let b = (s * h).sum() / det, c = (d * q).sum() / det
+                    return b >= 0 && c >= 0 && b + c <= 1 && (v * q).sum() / det > 0
+                }
+            }
+        }
+        #expect(open.isEmpty, "\(open.count) sight lines reach the ground")
+    }
+
     /// The default view shows both displays, whole, on a phone.
     @Test func theDefaultViewShowsTheDisplays() {
         let m = Self.model, v = CockpitView(m), a = Cockpit.axes(HeadLook(), lookDown: v.lookDown), t = tan(v.verticalFOVDegrees * .pi / 360), aspect = 19.5 / 9
