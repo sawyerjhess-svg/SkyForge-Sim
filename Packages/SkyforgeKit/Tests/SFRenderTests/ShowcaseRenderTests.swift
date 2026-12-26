@@ -233,9 +233,9 @@ import SFInstruments
         // 4. Cockpit on the final (one airport is enough to review the interior).
         if ident == "KMRY" {
             r.setLighting(LightingSetup.physicalPreset(.midday, azimuthDegrees: 200, cameraHeightMetres: cam.position.z))
-            try r.setCockpit(Cockpit.mesh(), screen: Cockpit.pfdCorners.map { SIMD3<Float>(Float($0.x), Float($0.y), Float($0.z)) })
-            let pw = 1_024, ph = 640
-            r.updateCockpitScreen(rgb: Raster2D.render(PFD.draw(session.data, width: Double(pw), height: Double(ph)), width: pw, height: ph).bytes(),
+            try r.setCockpit(Cockpit.mesh(), screen: Cockpit.displayCorners.map { SIMD3<Float>(Float($0.x), Float($0.y), Float($0.z)) })
+            let pw = 3_168, ph = 838
+            r.updateCockpitScreen(rgb: Raster2D.render(CockpitPanel.draw(session.data), width: pw, height: ph).bytes(),
                                   width: pw, height: ph)
             r.cockpitView = true
             let ck = session.cockpitCamera()

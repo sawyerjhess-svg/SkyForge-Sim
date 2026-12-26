@@ -9,6 +9,7 @@ import Foundation
 import SFMath
 import SFAtmosphere
 import SFFlightModel
+import SFInstruments
 
 public enum AircraftRole: String, Sendable, Codable, CaseIterable {
     case lightTrainer, tourer, aerobatic, jetTrainer, fighter, bush, airliner, businessJet
@@ -73,6 +74,18 @@ public struct PlaneSpec: Sendable, Codable, Equatable, Identifiable {
         model.designStallSpeed(altitude: altitude, flaps: flaps)
     }
 
+    /// Speeds for the airspeed markings, in knots. The red line and the flap limit are the ones the envelope monitor
+    /// enforces. Only the SF-1 has a designed top of the green arc; the other propeller types use its ratio to the red
+    /// line, and jets have no caution range.
+    public var vSpeeds: VSpeeds {
+        if id == AircraftConfig.sf1Trainer.id { return .sf1Trainer }
+        let k = Conv.msToKnots, base = VSpeeds.sf1Trainer
+        let vso = stallSpeed(flaps: 1) * k, vs1 = stallSpeed() * k, vne = limits.vne * k
+        let jet = config.propulsion?.kind == .turbojet
+        return VSpeeds(vso: vso, vs1: vs1, vfe: limits.vfe * k, vno: jet ? vne : vne * base.vno / base.vne, vne: vne,
+                       vx: vs1 * base.vx / base.vs1, vy: vs1 * base.vy / base.vs1, vr: rotateSpeed * k)
+    }
+
     /// Headline numbers for the selection screen.
     public struct Highlights: Sendable, Equatable {
         public var stallKnots: Double
@@ -103,7 +116,7 @@ public enum AircraftCatalog {
     public static let sf1Trainer = PlaneSpec(
         config: .sf1Trainer, role: .lightTrainer,
         summary: "Docile two-seat trainer. Forgiving stall, gentle handling: the place to start.",
-        limits: EnvelopeLimits(vne: 62, mmo: 0.3, vfe: 36, nzMax: 4.4, nzMin: -1.8, alphaLimit: 0.30),
+        limits: EnvelopeLimits(vne: 81.3, mmo: 0.3, vfe: 48.9, nzMax: 4.4, nzMin: -1.8, alphaLimit: 0.30),
         cruiseSpeed: 46, approachSpeed: 34, rotateSpeed: 28, approachFlaps: 0.5,
         flyByWire: false, armament: [], unlock: .none)
 

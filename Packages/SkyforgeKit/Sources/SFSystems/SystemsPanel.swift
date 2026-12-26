@@ -11,6 +11,7 @@ public enum SystemControlID: Hashable, Sendable {
     case pitotHeat, alternateStatic, wingAntiIce
     case parkingBrake, gear, emergencyGear, speedbrake
     case apu, hydraulicPump, bleedAir, cabinPressure
+    case cabinHeater, breaker(Circuit)
 }
 
 public struct SystemControl: Sendable, Equatable, Identifiable {
@@ -78,6 +79,8 @@ extension AircraftSystems {
         case .hydraulicPump: return b(hydraulicPump)
         case .bleedAir: return b(bleedAir)
         case .cabinPressure: return b(cabinPressure)
+        case .cabinHeater: return b(cabinHeater)
+        case .breaker(let c): return b(!pulledBreakers.contains(c))
         }
     }
 
@@ -120,6 +123,8 @@ extension AircraftSystems {
         case .hydraulicPump: hydraulicPump = on
         case .bleedAir: bleedAir = on
         case .cabinPressure: cabinPressure = on
+        case .cabinHeater: cabinHeater = on
+        case .breaker(let c): if on { pulledBreakers.remove(c) } else { pulledBreakers.insert(c) }
         }
     }
 
@@ -138,7 +143,7 @@ extension AircraftSystems {
         var out: [SystemGroup] = []
 
         var electrical = SystemGroup(title: "Electrical", readouts: [
-            SystemReadout(title: "Volts", value: tenth(volts), caution: isPowered && volts < 25.5),
+            SystemReadout(title: "Volts", value: tenth(volts), caution: isPowered && volts < 0.91 * layout.systemVolts),
             SystemReadout(title: "Amps", value: whole(amps), caution: amps < -1),
             SystemReadout(title: "Battery", value: "\(whole(batteryCharge * 100))%", caution: batteryCharge < 0.3),
         ], controls: [SystemControl(id: .battery, title: "Battery", kind: .toggle)])
@@ -217,6 +222,7 @@ extension AircraftSystems {
         var ice = SystemGroup(title: "Instruments and ice", readouts: [], controls: [
             SystemControl(id: .pitotHeat, title: "Pitot heat", kind: .toggle),
             SystemControl(id: .alternateStatic, title: "Alternate static", kind: .toggle)])
+        if layout.vacuumPumps { ice.readouts.append(SystemReadout(title: "Suction", value: tenth(suction), caution: suction < 3.5)) }
         if turbine {
             for i in order { ice.controls.append(SystemControl(id: .intakeHeat(i), title: named("Engine anti-ice", i), kind: .toggle)) }
         }
@@ -233,6 +239,12 @@ extension AircraftSystems {
             brakes.controls.append(SystemControl(id: .speedbrake, title: "Speed brake", kind: .lever(low: "In", high: "Out")))
         }
         out.append(brakes)
+
+        if layout.combustionHeater {
+            out.append(SystemGroup(title: "Cabin", readouts: [], controls: [SystemControl(id: .cabinHeater, title: "Cabin heater", kind: .toggle)]))
+        }
+        out.append(SystemGroup(title: "Circuit breakers", readouts: [],
+                               controls: layout.circuits.map { SystemControl(id: .breaker($0), title: $0.label, kind: .toggle) }))
         return out
     }
 
@@ -255,6 +267,8 @@ extension AircraftSystems {
         if fuelIsLow { out.append("Fuel low") }
         if engines.contains(where: isHot) { out.append("Engine hot") }
         if engines.contains(where: { $0.intakeIce > 0.3 }) { out.append(layout.carburettor ? "Carburettor ice" : "Engine ice") }
+        if !pulledBreakers.isEmpty { out.append("Circuit breaker out") }
+        if layout.vacuumPumps && suction < 3.5 && engines.contains(where: \.running) { out.append("Low suction") }
         if pitotBlocked { out.append("Airspeed blocked by ice") }
         if staticBlocked { out.append("Static port blocked by ice") }
         if cabinIsHigh { out.append("Cabin altitude high") }

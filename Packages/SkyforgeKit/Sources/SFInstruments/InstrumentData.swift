@@ -23,13 +23,30 @@ public struct InstrumentData: Sendable, Equatable {
     public var groundSpeedKt: Double = 0
     public init() {}
 
+    /// Flap angle at full travel for this aircraft.
+    public var maxFlapsDeg: Double = 30
+    /// Throttle in effect, 0 … 1.
+    public var power: Double = 0
+    /// Elevator trim, -1 (nose down) … 1 (nose up).
+    public var trim: Double = 0
+    /// Landing gear position, 0 (up) … 1 (down). Nil for fixed gear.
+    public var gear: Double?
+    /// Propeller red line, or nil for a jet, whose engine display shows power.
+    public var maxRPM: Double? = 2_700
+    public var speeds: VSpeeds = .sf1Trainer
+    /// False while the avionics are off or have no power: the displays are dark.
+    public var displayPowered = true
+
     /// Flap angle as the displays show it.
-    public var flapsDegrees: Double { flapsFraction * 30 }
+    public var flapsDegrees: Double { flapsFraction * maxFlapsDeg }
 }
 
 /// Speed limits drawn on the ASI arcs and the PFD speed tape (KIAS).
 public struct VSpeeds: Sendable, Equatable {
     public var vso: Double, vs1: Double, vfe: Double, vno: Double, vne: Double, vx: Double, vy: Double, vr: Double
+    public init(vso: Double, vs1: Double, vfe: Double, vno: Double, vne: Double, vx: Double, vy: Double, vr: Double) {
+        self.vso = vso; self.vs1 = vs1; self.vfe = vfe; self.vno = vno; self.vne = vne; self.vx = vx; self.vy = vy; self.vr = vr
+    }
     /// SF-1 Trainer. Vso/Vs1 follow `FlightModel.designStallSpeed` at sea level (tested);
     /// the structural limits are SKYFORGE design values for this original aircraft.
     public static let sf1Trainer = VSpeeds(vso: 43, vs1: 49, vfe: 95, vno: 125, vne: 158, vx: 60, vy: 72, vr: 55)
@@ -114,6 +131,8 @@ public struct InstrumentSystem: Sendable {
         data.rpm = rpm
         data.kollsmanInHg = kollsmanInHg
         data.flapsFraction = inputs.flaps
+        data.power = inputs.throttle
+        if data.gear != nil { data.gear = inputs.gear }
         data.groundSpeedKt = (vNED.x * vNED.x + vNED.y * vNED.y).squareRoot() / Units.knotsToMps
     }
 }

@@ -40,7 +40,7 @@ let package = Package(
         // First-flight lessons for new players. Pure Swift; the UI overlays the prompts and feeds the checks.
         .target(name: "SFTutorial"),
         // Missions, aircraft selection and military flight. Pure Swift on top of the flight model and Quick Flight worlds.
-        .target(name: "SFGameplay", dependencies: ["SFMath", "SFAtmosphere", "SFFlightModel", "SFQuickFlight", "SFTraffic", "SFATC"]),
+        .target(name: "SFGameplay", dependencies: ["SFMath", "SFAtmosphere", "SFFlightModel", "SFInstruments", "SFQuickFlight", "SFTraffic", "SFATC"]),
         .target(name: "SFGameplayUI", dependencies: ["SFGameplay"]),
         // Carrier operations: deck motion, catapult launch, arrested landing with LSO grading, qualification. Pure Swift.
         .target(name: "SFCarrier"),
@@ -77,8 +77,8 @@ let package = Package(
         .testTarget(name: "SFSettingsTests", dependencies: ["SFSettings"]),
         .testTarget(name: "SFImageryTests", dependencies: ["SFImagery", "SFContent"]),
         .testTarget(name: "SFInstrumentsTests", dependencies: ["SFInstruments", "SFFlightModel", "SFAtmosphere", "SFPreview"]),
-        .testTarget(name: "SFQuickFlightTests", dependencies: ["SFQuickFlight", "SFSystems", "SFWeather", "SFAtmosphere", "SFFlightModel", "SFInput", "SFPreview", "SFImagery", "SFContent"]),
-        .testTarget(name: "SFGameplayTests", dependencies: ["SFGameplay", "SFQuickFlight", "SFFlightModel", "SFAtmosphere", "SFMath", "SFCareer"]),
+        .testTarget(name: "SFQuickFlightTests", dependencies: ["SFQuickFlight", "SFSystems", "SFInstruments", "SFWeather", "SFAtmosphere", "SFFlightModel", "SFInput", "SFPreview", "SFImagery", "SFContent"]),
+        .testTarget(name: "SFGameplayTests", dependencies: ["SFGameplay", "SFInstruments", "SFQuickFlight", "SFFlightModel", "SFAtmosphere", "SFMath", "SFCareer"]),
         .testTarget(name: "SFCarrierTests", dependencies: ["SFCarrier"]),
         .testTarget(name: "SFAudioTests", dependencies: ["SFAudio", "SFFlightModel", "SFWeather"]),
         .testTarget(name: "SFTrafficTests", dependencies: ["SFTraffic", "SFFlightModel", "SFAtmosphere", "SFMath"]),
