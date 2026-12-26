@@ -642,6 +642,8 @@ public struct QuickFlightSession: Sendable {
             instruments.data.indicatedAirspeedKt += 3 * effect
         }
         instruments.data.trim = elevatorTrim
+        instruments.data.displayPowered = systems.avionicsPowered
+        if instruments.data.maxRPM == nil && !systems.engines[0].upToSpeed { instruments.data.power = 0 }
         let vBefore = state.velocityNED.z
         state = model.step(state, inputs: applied, environment: environment, dt: Self.dt)
         time += Self.dt

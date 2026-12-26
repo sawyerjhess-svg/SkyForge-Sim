@@ -248,6 +248,42 @@ import SFFlightModel
         }
     }
 
+    @Test func pulledBreakerTakesOnlyItsOwnCircuit() {
+        var s = AircraftSystems(ready: Self.trainer)
+        s.set(.breaker(.avionics), to: 0)
+        #expect(!s.avionicsPowered && s.flapsAvailable && s.cautions == ["Circuit breaker out"])
+        s.set(.breaker(.avionics), to: 1)
+        s.set(.breaker(.alternatorField), to: 0)
+        run(&s, 2)
+        #expect(s.avionicsPowered && !s.generatorOnline && s.amps < 0)
+        s.set(.battery, to: 0)
+        #expect(!s.isPowered(.flaps))
+    }
+
+    @Test func outsideEngineModelDrivesTheRest() {
+        var layout = AircraftSystemsLayout(config: .sf3Twin)
+        layout.externalPowerplant = true
+        layout.vacuumPumps = true
+        layout.combustionHeater = true
+        layout.systemVolts = 14
+        var s = AircraftSystems(coldAndDark: layout)
+        for (id, v) in [(SystemControlID.battery, 1.0), (.fuelSelector(1), 1), (.fuelPump(1), 1), (.mixture(1), 1), (.magnetos(1), 3), (.starter(1), 1)] {
+            s.set(id, to: v)
+        }
+        run(&s, 2)
+        #expect(s.starterTurning(1) && !s.starterTurning(0) && s.canFire(1, Self.idle) && !s.canFire(0, Self.idle))
+        #expect(!s.engines[1].running)               // the systems do not start it themselves
+        for _ in 0..<600 {
+            s.report(engine: 1, rpm: 2_300, running: true, oilPressurePSI: 70, oilTemperatureF: 170, headTemperatureF: 340, fuelFlowGPH: 9)
+            s.update(Self.idle, dt: 1.0 / 60)
+        }
+        s.set(.generator(1), to: 1)
+        run(&s, 1)
+        #expect(s.failureMask == 1 && s.volts == 14 && s.suction > 4.5 && s.fuelFlow == 9 && !s.engines[1].starter)
+        #expect(s.engines[1].rpm == 2_300 && s.engines[1].oilPressure == 70 && s.tanks[0] < layout.tankCapacity)
+        #expect(s.panel.contains { $0.title == "Cabin" })
+    }
+
     @Test func badNumbersAreIgnored() {
         var s = AircraftSystems(ready: Self.trainer)
         s.set(.mixture(0), to: .nan); s.set(.battery, to: .infinity); s.set(.starter(5), to: 1); s.set(.fuelSelector(0), to: 1e300)

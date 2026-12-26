@@ -34,6 +34,8 @@ public struct InstrumentData: Sendable, Equatable {
     /// Propeller red line, or nil for a jet, whose engine display shows power.
     public var maxRPM: Double? = 2_700
     public var speeds: VSpeeds = .sf1Trainer
+    /// False while the avionics are off or have no power: the displays are dark.
+    public var displayPowered = true
 
     /// Flap angle as the displays show it.
     public var flapsDegrees: Double { flapsFraction * maxFlapsDeg }

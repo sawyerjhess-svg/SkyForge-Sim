@@ -77,7 +77,7 @@ let package = Package(
         .testTarget(name: "SFSettingsTests", dependencies: ["SFSettings"]),
         .testTarget(name: "SFImageryTests", dependencies: ["SFImagery", "SFContent"]),
         .testTarget(name: "SFInstrumentsTests", dependencies: ["SFInstruments", "SFFlightModel", "SFAtmosphere", "SFPreview"]),
-        .testTarget(name: "SFQuickFlightTests", dependencies: ["SFQuickFlight", "SFInstruments", "SFSystems", "SFWeather", "SFAtmosphere", "SFFlightModel", "SFInput", "SFPreview", "SFImagery", "SFContent"]),
+        .testTarget(name: "SFQuickFlightTests", dependencies: ["SFQuickFlight", "SFSystems", "SFInstruments", "SFWeather", "SFAtmosphere", "SFFlightModel", "SFInput", "SFPreview", "SFImagery", "SFContent"]),
         .testTarget(name: "SFGameplayTests", dependencies: ["SFGameplay", "SFInstruments", "SFQuickFlight", "SFFlightModel", "SFAtmosphere", "SFMath", "SFCareer"]),
         .testTarget(name: "SFCarrierTests", dependencies: ["SFCarrier"]),
         .testTarget(name: "SFAudioTests", dependencies: ["SFAudio", "SFSystems", "SFFlightModel", "SFWeather"]),

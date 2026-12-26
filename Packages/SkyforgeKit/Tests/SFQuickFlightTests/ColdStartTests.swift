@@ -3,6 +3,7 @@ import Testing
 @testable import SFQuickFlight
 import SFSystems
 import SFFlightModel
+import SFInstruments
 import SFInput
 
 @Suite struct ColdStartTests {
@@ -43,6 +44,15 @@ import SFInput
             top = max(top, s.heightAboveGround)
         }
         #expect(!s.crashed && top > 80, "max AGL \(top)")
+    }
+
+    @Test func displaysAreDarkUntilTheAvionicsAreOn() {
+        var s = QuickFlightSession(world: Self.world, coldAndDark: true)
+        fly(&s, 0.1)
+        #expect(!s.data.displayPowered && CockpitPanel.draw(.flightDisplay, s.data).commands.count == 1)
+        s.systems.set(.battery, to: 1); s.systems.set(.avionics, to: 1)
+        fly(&s, 0.1)
+        #expect(s.data.displayPowered && CockpitPanel.draw(.flightDisplay, s.data).commands.count > 50)
     }
 
     @Test func onlyRunwayStartsBeginCold() {

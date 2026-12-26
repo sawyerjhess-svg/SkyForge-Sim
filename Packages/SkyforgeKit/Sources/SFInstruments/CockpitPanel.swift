@@ -54,15 +54,19 @@ public enum CockpitPanel {
     public static func draw(_ d: InstrumentData) -> DrawList {
         var out = DrawList(width: width, height: height)
         out.commands.append(.fill([Point2(0, 0), Point2(width, 0), Point2(width, height), Point2(0, height)], RGBA(hex: 0x0A0B0C)))
-        out.append(PFD.draw(d), x: inset, y: inset)
+        out.append(draw(.flightDisplay, d), x: inset, y: inset)
         out.append(SteamGauges.sixPack(d, width: sixPackWidth, height: 800), x: sixPackX, y: inset)
-        out.append(EngineDisplay.draw(d, width: engineWidth, height: 800), x: engineX, y: inset)
+        out.append(draw(.engine, d), x: engineX, y: inset)
         return out
     }
 
     /// One instrument filling its own list.
     public static func draw(_ i: PanelInstrument, _ d: InstrumentData) -> DrawList {
         switch i {
+        case .flightDisplay where !d.displayPowered, .engine where !d.displayPowered:      // no power: a dark screen
+            var b = DrawBuilder(width: frame(i).width, height: 800)
+            b.rect(0, 0, frame(i).width, 800, RGBA(hex: 0x050607))
+            return b.list
         case .flightDisplay: return PFD.draw(d)
         case .engine: return EngineDisplay.draw(d, width: engineWidth, height: 800)
         default:

@@ -45,12 +45,30 @@ public struct AircraftSystemsLayout: Sendable, Equatable {
     /// Usable fuel per tank (US gallons). Jets have one tank measured in percent.
     public var tankCapacity = 26.5
     public var batteryAmpHours = 24.0
+    /// 28 V or 14 V system.
+    public var systemVolts = 28.0
+    /// Engine-driven vacuum pumps for gyro instruments. False = electric gyros.
+    public var vacuumPumps = false
+    /// Combustion cabin heater that burns fuel from the left tank.
+    public var combustionHeater = false
+    /// An engine model outside the systems turns the engines: it asks `canFire` and `starterTurning`, and hands its
+    /// numbers back through `report`.
+    public var externalPowerplant = false
 
     public init() {}
 
     public var tankCount: Int { engineKind == .turbine ? 1 : 2 }
     /// Flaps and landing gear run on engine-driven hydraulics on jets and on electric motors on the others.
     public var hydraulics: Bool { engineKind == .turbine }
+
+    /// Breakers fitted.
+    public var circuits: [Circuit] {
+        var out: [Circuit] = [.avionics, .flaps]
+        if retractableGear { out.append(.gear) }
+        out += [.fuelPumps, .starter, .lights, .pitotHeat, .alternatorField]
+        if hydraulics { out.append(.hydraulicPump) }
+        return out
+    }
 
     /// Name of engine `i`, or nil when there is only one.
     public func engineName(_ i: Int) -> String? {
