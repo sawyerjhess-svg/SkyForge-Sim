@@ -183,6 +183,18 @@ private let limits = LevelHold(up: 900, altitudeTolerance: 61, headingToleranceD
         }
     }
 
+    /// The turning flight stays near its start. Drifting several kilometres any way from there must still clear the hills.
+    @Test func theLevelTurnsAreaClearsTheTerrain() async throws {
+        let region = try await Self.defaultAirport()
+        let m = MissionCatalog.levelTurns, f = RunwayFrame(world: region)
+        for along in stride(from: m.spawn.along - 5_000, through: m.spawn.along + 8_000, by: 100) {
+            for right in stride(from: -5_000.0, through: 6_000, by: 200) {
+                let n = f.ned(along: along, right: right, up: 0)
+                #expect(m.spawn.up - (region.height(n.y, n.x) - f.elevation) > 300, "along \(along), right \(right)")
+            }
+        }
+    }
+
     /// The whole time limit, flown straight ahead at the lesson's height, must stay well clear of the hills.
     @Test func theStraightAheadPathClearsTheTerrain() async throws {
         let region = try await Self.defaultAirport()

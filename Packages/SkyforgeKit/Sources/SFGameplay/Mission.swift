@@ -85,6 +85,25 @@ public struct LevelHold: Sendable, Codable, Equatable {
         self.headingOffsetDeg = headingOffsetDeg; self.headingToleranceDeg = headingToleranceDeg
         self.airspeed = airspeed; self.airspeedTolerance = airspeedTolerance; self.hold = hold
     }
+
+    var isSound: Bool {
+        altitudeTolerance > 0 && headingToleranceDeg > 0 && airspeedTolerance > 0 && airspeed > airspeedTolerance && hold > 0
+    }
+}
+
+/// A level turn onto a heading. The turn is counted from where it should start, so turning the wrong way does not finish
+/// it, and a turn of more than half a circle works too.
+public struct LevelTurn: Sendable, Codable, Equatable {
+    /// Degrees to turn, positive to the right.
+    public var degrees: Double
+    /// Bank to turn at, in degrees.
+    public var bankDeg: Double
+    /// Height and speed for the whole turn, and the heading to roll out on and hold.
+    public var rollOut: LevelHold
+
+    public init(degrees: Double, bankDeg: Double, rollOut: LevelHold) {
+        self.degrees = degrees; self.bankDeg = bankDeg; self.rollOut = rollOut
+    }
 }
 
 public enum ObjectiveKind: Sendable, Codable, Equatable {
@@ -128,6 +147,8 @@ public enum ObjectiveKind: Sendable, Codable, Equatable {
     case refuel(tankerID: String, method: RefuelMethod, kilograms: Double)
     /// Hold altitude, heading and airspeed together. The timer runs down while any one is outside its limits.
     case holdLevel(LevelHold)
+    /// Turn at one height and speed, roll out on a heading and hold it with the wings level.
+    case levelTurn(LevelTurn)
 }
 
 public struct MissionObjective: Sendable, Codable, Equatable, Identifiable {
@@ -330,8 +351,11 @@ public struct MissionDefinition: Sendable, Codable, Equatable, Identifiable {
                 if !survivorIDs.contains(s) { out.append("\(o.id): unknown survivor id") }
                 if within <= 0 || maxAGL <= 0 || hold < 0 { out.append("\(o.id): bad spot limits") }
             case .holdLevel(let l):
-                if l.altitudeTolerance <= 0 || l.headingToleranceDeg <= 0 || l.airspeedTolerance <= 0
-                    || l.airspeed <= l.airspeedTolerance || l.hold <= 0 { out.append("\(o.id): bad level flight limits") }
+                if !l.isSound { out.append("\(o.id): bad level flight limits") }
+            case .levelTurn(let t):
+                if !t.rollOut.isSound || abs(t.degrees) <= t.rollOut.headingToleranceDeg || !(10...60).contains(t.bankDeg) {
+                    out.append("\(o.id): bad turn limits")
+                }
             case .takeoff, .flyTo: break
             }
         }

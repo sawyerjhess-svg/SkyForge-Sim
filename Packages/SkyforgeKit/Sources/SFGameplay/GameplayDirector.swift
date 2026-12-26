@@ -175,7 +175,8 @@ public struct GameplayDirector: Sendable {
                                       heightAGL: snapshot.heightAGL - aircraft.gearHeight, onGround: o.weightOnWheels,
                                       crashed: snapshot.crashed || failed || shotDown,
                                       crashReason: reason, bodyRates: s.bodyRates,
-                                      heading: s.attitude.euler.yaw, indicatedAirspeed: indicated)
+                                      heading: s.attitude.euler.yaw, bank: s.attitude.euler.roll,
+                                      indicatedAirspeed: indicated)
             let missionEvents: [MissionEvent] = runtime!.update(sample: sample, targets: targets,
                                                                 overstressSeconds: monitor.overstressSeconds,
                                                                 combat: combat, radarLockedID: radar.lockedTargetID,

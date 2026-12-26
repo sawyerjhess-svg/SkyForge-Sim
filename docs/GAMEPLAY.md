@@ -73,10 +73,14 @@ which unlocks Twin Bandits. A test plays the whole chain to make sure nothing de
 - Its mission `straight-and-level` uses the `holdLevel` objective: height, heading and airspeed all inside their limits at
   once. The limits (200 ft, 20 degrees, 10 knots) are the ones in FAA-S-ACS-6C, task VIII.A. How long to hold is our choice.
   The HUD line under the timer says what to fix (`MissionRuntime.coaching`).
+- The second is "Level Turns". Its mission `level-turns` uses the `levelTurn` objective: turn a given number of degrees at a
+  given bank, then hold the new heading with the wings level. The turn is counted from where it starts, so going the wrong
+  way round does not finish it. The limits (200 ft, 10 degrees, 10 knots) are the ones in FAA-S-ACS-6C, task VIII.D; the
+  bank angles are our choice.
 - Every lesson, checkride and the first-flight tutorial is flown in `FlightSchoolCurriculum.aircraft`, the Cessna 172S.
   Lesson speeds are indicated airspeed, so they match the 172's gauge. The power and trim in a lesson's flight steps are
-  for that aircraft: `LessonAircraftTests` flies the lessons in it, and `GroundSchoolTests` checks the numbers, so a
-  change to the 172's flight model that makes the text wrong fails a test.
+  for that aircraft: `LessonAircraftTests` flies the lessons in it, and `GroundSchoolTests` and
+  `LevelTurnTests` check the numbers, so a change to the 172's flight model that makes the text wrong fails a test.
 - To add a lesson: write it in its own `GroundLesson+Name.swift`, add it to `GroundSchool.lessons`, and name it in a
   `FlightLesson`. `GroundSchoolTests` checks every lesson.
 - `GroundLessonView` (SwiftUI) needs a look on an iPhone, iPad and Mac. It cannot be run on Linux.

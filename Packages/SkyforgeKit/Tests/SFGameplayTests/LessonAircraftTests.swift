@@ -32,13 +32,14 @@ struct LessonFlight {
     var isFinished: Bool { session.crashed || director.isFinished }
     var local: (along: Double, right: Double, up: Double) { frame.local(session.state.positionNED) }
 
-    /// One step. `course` is radians right of the runway heading. Give either a fixed `throttle` or `knots` to hold.
+    /// One step. `course` is radians right of the runway heading, or give a `bank` in degrees to turn at. Give either a
+    /// fixed `throttle` or `knots` to hold.
     mutating func step(course: Double, up: Double, climbLimit: Double = 5, throttle fixed: Double? = nil, knots wanted: Double = 90,
-                       flaps: Double = 0) {
+                       flaps: Double = 0, bank fixedBank: Double? = nil) {
         let s = session.state, e = s.attitude.euler, v = s.velocityNED
         let track = hypot(v.x, v.y) > 5 ? atan2(v.y, v.x) : e.yaw
         let off = Self.wrap(frame.heading + course - track)
-        let bank = max(-0.4, min(0.4, off * 1.2))
+        let bank = fixedBank.map { $0 * .pi / 180 } ?? max(-0.4, min(0.4, off * 1.2))
         let climb = max(-climbLimit, min(climbLimit, (up - local.up) * 0.15))
         let speed = max(20, session.lastOutputs?.trueAirspeed ?? 20)
         let pitch = max(-0.12, min(0.2, climb / speed + (session.lastOutputs?.alpha ?? 0.05) + (climb + v.z) * 0.02))

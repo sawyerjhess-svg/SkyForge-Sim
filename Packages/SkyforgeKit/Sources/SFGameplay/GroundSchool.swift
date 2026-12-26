@@ -10,6 +10,10 @@ public enum GroundFigure: String, Sendable, Codable, CaseIterable {
     case fourForces
     /// The same height flown fast (nose low) and slow (nose high).
     case speedAndAngle
+    /// Lift in a bank, split into the part that holds the airplane up and the part that turns it.
+    case turnForces
+    /// Load factor and stall speed at 0, 30, 45 and 60 degrees of bank.
+    case bankAndLoad
 }
 
 public struct GroundSection: Sendable, Codable, Equatable, Identifiable {
@@ -83,7 +87,7 @@ public struct GroundLesson: Sendable, Codable, Equatable, Identifiable {
 }
 
 public enum GroundSchool {
-    public static let lessons: [GroundLesson] = [.fourForces]
+    public static let lessons: [GroundLesson] = [.fourForces, .levelTurns]
 
     public static func lesson(id: String) -> GroundLesson? { lessons.first { $0.id == id } }
 }

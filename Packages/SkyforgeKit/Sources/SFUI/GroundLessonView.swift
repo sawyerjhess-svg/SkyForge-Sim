@@ -149,7 +149,7 @@ struct GroundLessonView: View {
                 Text(item.detail)
             }
         }
-        Text("The instructor tells you what to fix as you fly. The timer runs only while your height, heading and speed are all within limits.")
+        Text("The instructor tells you what to fix as you fly. Each step ends once you have held the height, heading and speed it asks for.")
             .font(.callout).foregroundStyle(.secondary)
         if !open { Text("Pass the quiz to open this flight.").font(.callout.weight(.medium)) }
         wideButton(open ? "Start the flight" : "Take the quiz") {
@@ -173,6 +173,8 @@ struct GroundFigureView: View {
             switch figure {
             case .fourForces: fourForces
             case .speedAndAngle: speedAndAngle
+            case .turnForces: turnForces
+            case .bankAndLoad: bankAndLoad
             }
         }
         .padding(16)
@@ -186,6 +188,8 @@ struct GroundFigureView: View {
         switch figure {
         case .fourForces: "An airplane in level flight. Lift points up, weight down, thrust forward and drag backward, all the same length in each pair."
         case .speedAndAngle: "The same height flown two ways. Fast, the nose is near the horizon. Slow, the nose is higher."
+        case .turnForces: "An airplane seen from behind, banked to the right. Lift tilts with the wings. Its upward part balances the weight and its sideways part, pointing right, turns the airplane."
+        case .bankAndLoad: "Load factor and Cessna 172 stall speed by bank angle. " + Self.loads.map { "\($0.bank) degrees: \($0.load), \($0.stall) knots." }.joined(separator: " ")
         }
     }
 
@@ -207,6 +211,85 @@ struct GroundFigureView: View {
             Text(name).font(.callout.weight(.semibold))
         }
         .frame(minWidth: 64)
+    }
+
+    /// The view from behind in a 30 degree bank. The two parts of the lift make a rectangle with the lift as its diagonal.
+    private var turnForces: some View {
+        VStack(spacing: 10) {
+            Canvas { context, size in
+                let c = CGPoint(x: size.width / 2 - 30, y: size.height * 0.62), lift = size.height * 0.52
+                let bank = CGFloat.pi / 6
+                let up = CGPoint(x: c.x, y: c.y - lift * cos(bank)), side = CGPoint(x: c.x + lift * sin(bank), y: c.y)
+                let tip = CGPoint(x: side.x, y: up.y)
+
+                var plane = context
+                plane.translateBy(x: c.x, y: c.y)
+                plane.rotate(by: .degrees(30))
+                plane.fill(Path(roundedRect: CGRect(x: -100, y: -10, width: 200, height: 5), cornerRadius: 2), with: .color(.secondary))
+                plane.fill(Path(roundedRect: CGRect(x: -2, y: -30, width: 4, height: 24), cornerRadius: 2), with: .color(.secondary))
+                plane.fill(Path(roundedRect: CGRect(x: -32, y: -14, width: 64, height: 4), cornerRadius: 2), with: .color(.secondary))
+                plane.fill(Path(ellipseIn: CGRect(x: -13, y: -12, width: 26, height: 28)), with: .color(.secondary))
+
+                var box = Path()
+                box.move(to: up); box.addLine(to: tip); box.addLine(to: side)
+                context.stroke(box, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                Self.arrow(context, from: c, to: CGPoint(x: c.x, y: c.y + lift * cos(bank) * 0.7), .red)
+                Self.arrow(context, from: c, to: up, .cyan)
+                Self.arrow(context, from: c, to: side, .green)
+                Self.arrow(context, from: c, to: tip, .blue)
+
+                func label(_ text: String, _ at: CGPoint, _ anchor: UnitPoint) {
+                    context.draw(Text(text).font(.callout.weight(.semibold)), at: at, anchor: anchor)
+                }
+                label("Lift", CGPoint(x: tip.x + 8, y: tip.y), .leading)
+                label("Holds you up", CGPoint(x: up.x - 8, y: up.y + 6), .trailing)
+                label("Turns you", CGPoint(x: side.x + 10, y: side.y), .leading)
+                label("Weight", CGPoint(x: c.x + 10, y: c.y + lift * cos(bank) * 0.66), .leading)
+            }
+            .frame(height: 230)
+            Text("Seen from behind, turning right").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private static func arrow(_ context: GraphicsContext, from a: CGPoint, to b: CGPoint, _ color: Color) {
+        let angle = atan2(b.y - a.y, b.x - a.x), head: CGFloat = 13
+        let neck = CGPoint(x: b.x - head * cos(angle), y: b.y - head * sin(angle))
+        var line = Path()
+        line.move(to: a); line.addLine(to: neck)
+        context.stroke(line, with: .color(color), lineWidth: 5)
+        var tip = Path()
+        tip.move(to: b)
+        for side: CGFloat in [-1, 1] {
+            tip.addLine(to: CGPoint(x: neck.x + side * 8 * sin(angle), y: neck.y - side * 8 * cos(angle)))
+        }
+        tip.closeSubpath()
+        context.fill(tip, with: .color(color))
+    }
+
+    /// Level turns: the load factor is 1 / cos(bank), and stall speed grows with its square root from the 172's 48 knots.
+    private struct BankLoad: Identifiable {
+        let bank: Int
+        var id: Int { bank }
+        private var factor: Double { 1 / cos(Double(bank) * .pi / 180) }
+        var load: String { String(format: "%.1f times the weight", factor) }
+        var stall: Int { Int((48 * factor.squareRoot()).rounded()) }
+    }
+
+    private static let loads = [0, 30, 45, 60].map { BankLoad(bank: $0) }
+
+    private var bankAndLoad: some View {
+        Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
+            GridRow {
+                Text("Bank"); Text("Wings carry"); Text("172 stalls at")
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            ForEach(Self.loads) { row in
+                GridRow {
+                    Text("\(row.bank)°"); Text(row.load); Text("\(row.stall) knots")
+                }
+                .font(.callout.weight(.semibold)).monospacedDigit()
+            }
+        }
     }
 
     private var speedAndAngle: some View {

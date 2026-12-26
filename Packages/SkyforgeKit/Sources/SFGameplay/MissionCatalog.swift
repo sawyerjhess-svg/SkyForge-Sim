@@ -37,8 +37,30 @@ public enum MissionCatalog {
         ],
         parTime: 210, timeLimit: 480, areaRadius: 30_000, unlock: .mission("first-flight"))
 
-    private static func levelHold(knots: Double, seconds: Double) -> LevelHold {
-        LevelHold(up: 900, altitudeTolerance: 200 * Conv.feetToMetres, headingToleranceDeg: 20,
+    /// The flight that goes with the level turns lesson. It starts like `straightAndLevel` and stays near that spot.
+    /// The limits are the FAA private pilot ones for turns to headings: 200 ft, 10 degrees and 10 knots. The bank angles
+    /// are our choice: a gentle one first, then one the FAA calls medium.
+    public static let levelTurns = MissionDefinition(
+        id: "level-turns", title: "Level Turns", category: .training,
+        briefing: "Turn right and left onto new headings without climbing or sinking. Two gentle turns, then two steeper ones.",
+        difficulty: 1, recommendedAircraft: FlightSchoolCurriculum.aircraft.id, allowedRoles: [.lightTrainer],
+        spawn: MissionSpawn(along: -8_000, up: 900, speed: .fixed(47.4)),
+        objectives: [
+            MissionObjective(id: "settle", title: "Hold 90 knots, straight and level",
+                             kind: .holdLevel(levelHold(knots: 90, seconds: 10, headingTolerance: 10))),
+            MissionObjective(id: "right-90", title: "Turn right 90°, 20° bank", kind: .levelTurn(levelTurn(90, bank: 20, onto: 90))),
+            MissionObjective(id: "left-90", title: "Turn left 90°, 20° bank", kind: .levelTurn(levelTurn(-90, bank: 20, onto: 0))),
+            MissionObjective(id: "right-180", title: "Turn right 180°, 30° bank", kind: .levelTurn(levelTurn(180, bank: 30, onto: 180))),
+            MissionObjective(id: "left-180", title: "Turn left 180°, 30° bank", kind: .levelTurn(levelTurn(-180, bank: 30, onto: 0))),
+        ],
+        parTime: 240, timeLimit: 600, areaRadius: 30_000, unlock: .mission("straight-and-level"))
+
+    private static func levelTurn(_ degrees: Double, bank: Double, onto heading: Double) -> LevelTurn {
+        LevelTurn(degrees: degrees, bankDeg: bank, rollOut: levelHold(knots: 90, seconds: 8, heading: heading, headingTolerance: 10))
+    }
+
+    private static func levelHold(knots: Double, seconds: Double, heading: Double = 0, headingTolerance: Double = 20) -> LevelHold {
+        LevelHold(up: 900, altitudeTolerance: 200 * Conv.feetToMetres, headingOffsetDeg: heading, headingToleranceDeg: headingTolerance,
                   airspeed: knots * Conv.knotsToMS, airspeedTolerance: 10 * Conv.knotsToMS, hold: seconds)
     }
 
@@ -416,5 +438,5 @@ public enum MissionCatalog {
     public static func mission(id: String) -> MissionDefinition? { all.first { $0.id == id } }
     public static func missions(in category: MissionCategory) -> [MissionDefinition] { all.filter { $0.category == category } }
 
-    public static let all: [MissionDefinition] = [firstFlight, straightAndLevel, patternLanding, precisionLanding, wingman, intercept, gunnery, lowLevel, dogfight, coastalSurvey, twinBandits, bushStrip, airportTour, valleyRun, waterDropRun, rescuePickup, airshowLoop, radarIntercept, twoShipDefence, ifrApproach, cargoRun, engineOutLanding, scooperFirefight, gateRun, aileronRollPractice, sarGridSearch, sarMedevacStrip, sarTwoSurvivors, boomRefuel, formationEscort]
+    public static let all: [MissionDefinition] = [firstFlight, straightAndLevel, levelTurns, patternLanding, precisionLanding, wingman, intercept, gunnery, lowLevel, dogfight, coastalSurvey, twinBandits, bushStrip, airportTour, valleyRun, waterDropRun, rescuePickup, airshowLoop, radarIntercept, twoShipDefence, ifrApproach, cargoRun, engineOutLanding, scooperFirefight, gateRun, aileronRollPractice, sarGridSearch, sarMedevacStrip, sarTwoSurvivors, boomRefuel, formationEscort]
 }

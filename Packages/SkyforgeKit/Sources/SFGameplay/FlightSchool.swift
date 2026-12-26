@@ -124,6 +124,11 @@ public enum FlightSchoolCurriculum {
                                  "Hold one height and one heading while you change speed."],
             groundLessonID: "gs-four-forces"),
         FlightLesson(
+            id: "fs-level-turns", title: "Level Turns", kind: .lesson, missionID: "level-turns", licence: .privatePilot,
+            instructorBriefing: ["Read the lesson and pass the quiz, then fly it.",
+                                 "Roll in, hold the bank and the height, and roll out on the heading."],
+            groundLessonID: "gs-level-turns"),
+        FlightLesson(
             id: "fs-circuit", title: "Traffic Pattern", kind: .lesson, missionID: "pattern-landing", licence: .privatePilot,
             instructorBriefing: ["Fly the rectangle at 1,000 feet. Call each turn.",
                                  "On final, aim for the three-degree path, not the runway edge."]),

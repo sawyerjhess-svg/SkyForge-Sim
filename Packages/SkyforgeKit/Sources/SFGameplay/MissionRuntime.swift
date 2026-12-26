@@ -16,15 +16,17 @@ public struct FlightSample: Sendable, Equatable {
     public var bodyRates: SIMD3<Double>
     /// Where the nose points (rad, true). Nil uses the ground track, which is the same in still air.
     public var heading: Double?
+    /// Bank angle (rad, right wing down is positive). Only level turn objectives use it.
+    public var bank: Double?
     /// Indicated airspeed (m/s), with the aircraft's own instrument error. Nil uses the speed over the ground frame, which is close in still air at low altitude.
     public var indicatedAirspeed: Double?
 
     public init(time: Double, positionNED: SIMD3<Double>, velocityNED: SIMD3<Double>, heightAGL: Double,
                 onGround: Bool, crashed: Bool = false, crashReason: String? = nil,
-                bodyRates: SIMD3<Double> = .zero, heading: Double? = nil, indicatedAirspeed: Double? = nil) {
+                bodyRates: SIMD3<Double> = .zero, heading: Double? = nil, bank: Double? = nil, indicatedAirspeed: Double? = nil) {
         self.time = time; self.positionNED = positionNED; self.velocityNED = velocityNED
         self.heightAGL = heightAGL; self.onGround = onGround; self.crashed = crashed; self.crashReason = crashReason
-        self.bodyRates = bodyRates; self.heading = heading; self.indicatedAirspeed = indicatedAirspeed
+        self.bodyRates = bodyRates; self.heading = heading; self.bank = bank; self.indicatedAirspeed = indicatedAirspeed
     }
 
     public var groundSpeed: Double { (velocityNED.x * velocityNED.x + velocityNED.y * velocityNED.y).squareRoot() }
@@ -52,7 +54,7 @@ public struct MissionRuntime: Sendable {
     public private(set) var objectiveIndex = 0
     /// 0...1 progress of the current objective for the HUD.
     public private(set) var progress = 0.0
-    /// Live advice for the current objective, such as "Climb 240 ft". Only level flight objectives give any.
+    /// Live advice for the current objective, such as "Climb 240 ft". Only level flight and level turn objectives give any.
     public private(set) var coaching: String?
     public private(set) var elapsed = 0.0
     public private(set) var result: MissionResult?
@@ -82,6 +84,9 @@ public struct MissionRuntime: Sendable {
     private var rollAngle = 0.0
     private var rollCross = 0.0
     private static let rollPitchLimit = Double.pi / 6
+    /// Degrees turned so far on a level turn (right positive), and the last heading error it was counted from.
+    private var turned = 0.0
+    private var turnPrev: Double?
     private var glideOutTime = 0.0
     private var belowTime = 0.0
     private var outOfBandTime = 0.0
@@ -168,7 +173,7 @@ public struct MissionRuntime: Sendable {
         coaching = nil
         hold = 0; routeIndex = 0; belowTime = 0; outOfBandTime = 0
         loopRef = nil; loopPrev = nil; loopAngle = 0; glideOutTime = 0
-        gatePrev = nil; rollAngle = 0; rollCross = 0
+        turned = 0; turnPrev = nil; gatePrev = nil; rollAngle = 0; rollCross = 0
         errorSum = 0; errorSamples = 0; lostTime = 0; progress = 0; transferred = 0
         touchedDown = false; touchdownQuality = 1; bounces = 0
         if let obj = currentObjective, case .flyTo(let wp) = obj.kind {
@@ -379,6 +384,20 @@ public struct MissionRuntime: Sendable {
             progress = max(0, min(1, hold / limits.hold))
             return hold >= limits.hold ? .completed(quality: 1) : .running
 
+        case .levelTurn(let turn):
+            // Count the turn step by step from the heading it starts on, so it knows which way round the nose went.
+            let state = LevelFlightCheck(limits: turn.rollOut, sample: s, frame: frame)
+            let error = state.headingError
+            turned += turnPrev.map { LevelFlightCheck.signed(error - $0) } ?? LevelFlightCheck.signed(error + turn.degrees)
+            turnPrev = error
+            let check = LevelTurnCheck(turn: turn, level: state, turned: turned, bank: s.bank ?? 0)
+            coaching = check.advice
+            if !check.isLevel { outOfBandTime += dt }
+            hold = check.isRolledOut ? hold + dt : max(0, hold - 2 * dt)
+            // The first half of the bar is the turn, the second is holding the new heading.
+            progress = hold > 0 ? 0.5 + 0.5 * min(1, hold / turn.rollOut.hold) : 0.5 * max(0, min(1, turned / turn.degrees))
+            return hold >= turn.rollOut.hold ? .completed(quality: bandQuality()) : .running
+
         case .refuel(let tankerID, let method, let kilograms):
             guard let tanker = targets.first(where: { $0.id == tankerID }), !tanker.destroyed else {
                 return .failed("Lost the tanker")
@@ -432,7 +451,7 @@ public struct MissionRuntime: Sendable {
     }
 
     private func bandQuality() -> Double {
-        // Time above the ceiling costs up to 40 % of the objective.
+        // Time above the ceiling, or off the height or speed in a turn, costs up to 40 % of the objective.
         1 - min(0.4, outOfBandTime * 0.02)
     }
 

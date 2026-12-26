@@ -52,7 +52,7 @@ import SFPreview
         var s = trim.state
         for _ in 0..<(120 * 10) {
             let out = model.outputs(s, inputs: trim.inputs, environment: env)
-            sys.update(state: s, outputs: out, environment: env, inputs: trim.inputs, rpm: 2_300, dt: 1.0 / 120)
+            sys.update(state: s, outputs: out, environment: env, inputs: trim.inputs, rpm: 2_300, dt: 1.0 / 120, mass: model.config.mass)
             s = model.step(s, inputs: trim.inputs, environment: env)
         }
         let d = sys.data
@@ -71,7 +71,7 @@ import SFPreview
         let out = model.outputs(trim.state, inputs: trim.inputs, environment: env)
         func read(_ k: Double) -> Double {
             var sys = InstrumentSystem(); sys.kollsmanInHg = k
-            sys.update(state: trim.state, outputs: out, environment: env, inputs: trim.inputs, rpm: 0, dt: 0)
+            sys.update(state: trim.state, outputs: out, environment: env, inputs: trim.inputs, rpm: 0, dt: 0, mass: model.config.mass)
             return sys.data.indicatedAltitudeFt
         }
         let delta = read(30.92) - read(29.92)
@@ -90,7 +90,7 @@ import SFPreview
         let frozenAt = sys.data.indicatedAltitudeFt
         for _ in 0..<(120 * 15) {
             let out = model.outputs(s, inputs: u, environment: env)
-            sys.update(state: s, outputs: out, environment: env, inputs: u, rpm: 0, dt: 1.0 / 120)
+            sys.update(state: s, outputs: out, environment: env, inputs: u, rpm: 0, dt: 1.0 / 120, mass: model.config.mass)
             s = model.step(s, inputs: u, environment: env)
         }
         #expect(abs(sys.data.indicatedAltitudeFt - frozenAt) < 1)
