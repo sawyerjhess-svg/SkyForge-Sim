@@ -1,0 +1,41 @@
+name: iOS build (Intel Mac)
+
+# Compiles the app for iPhone and iPad on an Intel Mac. GitHub has had too few Apple silicon runners to start the
+# `apple` job in ci.yml, and Linux skips every SwiftUI, CoreMotion and Metal file, so without this nothing compiles
+# the app. It builds only: the package tests, Metal checks and frame-time gate stay in ci.yml.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ios-build:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        run: |
+          if [ -d /Applications/Xcode_26.6.app ]; then sudo xcode-select -s /Applications/Xcode_26.6.app; fi
+          xcodebuild -version
+      - name: Build for iPhone and iPad
+        run: |
+          set -o pipefail
+          xcodebuild -project SKYFORGE.xcodeproj -scheme SKYFORGE -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO build | tee ios-build.log | grep -E '(error|warning):|BUILD'
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ios-device-build-log
+          path: ios-build.log
+          if-no-files-found: ignore
