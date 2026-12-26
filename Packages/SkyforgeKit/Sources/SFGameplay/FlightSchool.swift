@@ -80,9 +80,11 @@ public struct FlightLesson: Sendable, Codable, Equatable, Identifiable {
     public var instructorBriefing: [String]
     /// Pass standard for a checkride. Nil for an ordinary lesson, which passes when the mission succeeds.
     public var criteria: CheckrideCriteria?
+    /// Reading and quiz to finish before the flight. Must exist in `GroundSchool`. Nil when the lesson is flying only.
+    public var groundLessonID: String?
 
     public init(id: String, title: String, kind: LessonKind, missionID: String, licence: Licence,
-                instructorBriefing: [String], criteria: CheckrideCriteria? = nil) {
+                instructorBriefing: [String], criteria: CheckrideCriteria? = nil, groundLessonID: String? = nil) {
         self.id = id
         self.title = title
         self.kind = kind
@@ -90,7 +92,10 @@ public struct FlightLesson: Sendable, Codable, Equatable, Identifiable {
         self.licence = licence
         self.instructorBriefing = instructorBriefing
         self.criteria = criteria
+        self.groundLessonID = groundLessonID
     }
+
+    public var groundLesson: GroundLesson? { groundLessonID.flatMap(GroundSchool.lesson(id:)) }
 
     /// Verdict for a flown mission. Ordinary lessons pass on mission success alone.
     public func verdict(for result: MissionResult, mission: MissionDefinition) -> CheckrideVerdict {
@@ -103,12 +108,21 @@ public struct FlightLesson: Sendable, Codable, Equatable, Identifiable {
 }
 
 public enum FlightSchoolCurriculum {
+    /// The aircraft every lesson, checkride and the first-flight tutorial is flown in.
+    public static let aircraft: PlaneSpec = AircraftCatalog.c172s
+
     /// Ordered course. A lesson unlocks when every lesson before it is complete.
     public static let lessons: [FlightLesson] = [
         FlightLesson(
             id: "fs-discovery", title: "Discovery Flight", kind: .lesson, missionID: "first-flight", licence: .privatePilot,
-            instructorBriefing: ["Welcome. We take off, climb to 1,500 feet and fly to the marker.",
-                                 "Keep the wings level and hold the climb attitude."]),
+            instructorBriefing: ["Welcome aboard the Cessna 172. We take off, climb to 1,500 feet and fly to the marker.",
+                                 "Lift the nose at 55 knots, then keep the wings level and climb at about 74."]),
+        FlightLesson(
+            id: "fs-straight-level", title: "Four Forces, Straight and Level", kind: .lesson, missionID: "straight-and-level",
+            licence: .privatePilot,
+            instructorBriefing: ["Read the lesson and pass the quiz, then fly it.",
+                                 "Hold one height and one heading while you change speed."],
+            groundLessonID: "gs-four-forces"),
         FlightLesson(
             id: "fs-circuit", title: "Traffic Pattern", kind: .lesson, missionID: "pattern-landing", licence: .privatePilot,
             instructorBriefing: ["Fly the rectangle at 1,000 feet. Call each turn.",
@@ -155,10 +169,14 @@ public struct FlightSchoolProgress: Sendable, Codable, Equatable {
     public var licences: [Licence] = []
     /// Checkride attempts per checkride lesson id.
     public var checkrideAttempts: [String: Int] = [:]
+    /// Most quiz answers right in one try, per ground lesson id.
+    public var bestQuizScores: [String: Int] = [:]
+    /// Answers so far in a quiz left part way, per ground lesson id, so the pilot can stop at any time and pick it up later.
+    public var quizAnswers: [String: [Int]] = [:]
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case version, completedLessonIDs, licences, checkrideAttempts }
+    enum CodingKeys: String, CodingKey { case version, completedLessonIDs, licences, checkrideAttempts, bestQuizScores, quizAnswers }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -166,6 +184,8 @@ public struct FlightSchoolProgress: Sendable, Codable, Equatable {
         completedLessonIDs = try c.decodeIfPresent([String].self, forKey: .completedLessonIDs) ?? []
         licences = try c.decodeIfPresent([Licence].self, forKey: .licences) ?? []
         checkrideAttempts = try c.decodeIfPresent([String: Int].self, forKey: .checkrideAttempts) ?? [:]
+        bestQuizScores = try c.decodeIfPresent([String: Int].self, forKey: .bestQuizScores) ?? [:]
+        quizAnswers = try c.decodeIfPresent([String: [Int]].self, forKey: .quizAnswers) ?? [:]
         sanitize()
     }
 
@@ -179,17 +199,54 @@ public struct FlightSchoolProgress: Sendable, Codable, Equatable {
         licences = uniqueLicences
         checkrideAttempts = checkrideAttempts.filter { known.contains($0.key) }
             .mapValues { min(MissionRecord.limit, max(0, $0)) }
+        var scores: [String: Int] = [:]
+        for lesson in GroundSchool.lessons {
+            if let score = bestQuizScores[lesson.id] { scores[lesson.id] = min(lesson.quiz.count, max(0, score)) }
+        }
+        bestQuizScores = scores
+        quizAnswers = quizAnswers.filter { GroundSchool.lesson(id: $0.key) != nil }
     }
 
     public func isCompleted(_ lesson: FlightLesson) -> Bool { completedLessonIDs.contains(lesson.id) }
 
     public func holds(_ licence: Licence) -> Bool { licences.contains(licence) }
 
-    /// A lesson is open when every lesson before it in the course is complete.
+    /// A lesson is open when every lesson before it in the course is complete. A passed lesson stays open, so adding a
+    /// lesson to the course never locks one the pilot has already flown.
     public func isUnlocked(_ lesson: FlightLesson) -> Bool {
         let course = FlightSchoolCurriculum.lessons
         guard let index = course.firstIndex(where: { $0.id == lesson.id }) else { return false }
-        return course[..<index].allSatisfy { isCompleted($0) }
+        return isCompleted(lesson) || course[..<index].allSatisfy { isCompleted($0) }
+    }
+
+    public func hasPassedQuiz(_ lesson: GroundLesson) -> Bool {
+        (bestQuizScores[lesson.id] ?? 0) >= lesson.passMark
+    }
+
+    /// The flight opens when the lesson is unlocked and its quiz, if it has one, is passed.
+    public func isReadyToFly(_ lesson: FlightLesson) -> Bool {
+        isUnlocked(lesson) && (lesson.groundLesson.map(hasPassedQuiz) ?? true)
+    }
+
+    /// The quiz as the pilot left it, or a new one.
+    public func quizAttempt(_ lesson: GroundLesson) -> QuizAttempt {
+        QuizAttempt(lesson: lesson, answers: quizAnswers[lesson.id] ?? [])
+    }
+
+    /// Keeps a quiz's place after each answer. A finished one is recorded and its answers dropped.
+    public mutating func saveQuiz(_ attempt: QuizAttempt) {
+        if attempt.answers.count >= attempt.lesson.quiz.count {
+            quizAnswers[attempt.lesson.id] = nil
+            recordQuiz(attempt.lesson, correct: attempt.correct)
+        } else {
+            quizAnswers[attempt.lesson.id] = attempt.answers.isEmpty ? nil : attempt.answers
+        }
+    }
+
+    /// Records a finished quiz and keeps the best score.
+    public mutating func recordQuiz(_ lesson: GroundLesson, correct: Int) {
+        let score = min(lesson.quiz.count, max(0, correct))
+        bestQuizScores[lesson.id] = max(bestQuizScores[lesson.id] ?? 0, score)
     }
 
     /// The first lesson not yet passed, or nil when the course is finished.
@@ -197,11 +254,12 @@ public struct FlightSchoolProgress: Sendable, Codable, Equatable {
         FlightSchoolCurriculum.lessons.first { !isCompleted($0) }
     }
 
-    /// Records a flown lesson. Returns nil when the lesson is locked or its mission is unknown.
+    /// Records a flown lesson. Returns nil when the lesson is locked, its quiz is not passed or its
+    /// mission is unknown.
     /// A passed checkride grants its licence. A failed one changes nothing but the attempt count.
     @discardableResult
     public mutating func record(lesson: FlightLesson, result: MissionResult) -> CheckrideVerdict? {
-        guard isUnlocked(lesson), let mission = MissionCatalog.mission(id: lesson.missionID) else { return nil }
+        guard isReadyToFly(lesson), let mission = MissionCatalog.mission(id: lesson.missionID) else { return nil }
         let verdict = lesson.verdict(for: result, mission: mission)
         if lesson.kind == .checkride {
             checkrideAttempts[lesson.id] = min(MissionRecord.limit, (checkrideAttempts[lesson.id] ?? 0) + 1)
@@ -242,6 +300,15 @@ public struct FlightSchoolStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         try encoder.encode(progress).write(to: url, options: .atomic)
+    }
+
+    /// Saves a quiz's place, and its score once every question is answered. Returns the updated course.
+    @discardableResult
+    public func saveQuiz(_ attempt: QuizAttempt) throws -> FlightSchoolProgress {
+        var progress = load()
+        progress.saveQuiz(attempt)
+        try save(progress)
+        return progress
     }
 
     /// Records a flown lesson and saves it. Returns the instructor's verdict, or nil when the lesson is locked.

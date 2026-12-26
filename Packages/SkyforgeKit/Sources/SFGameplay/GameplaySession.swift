@@ -143,9 +143,14 @@ public struct GameplaySession: Sendable {
         case .fixed(let v): speed = v
         }
         let p = frame.ned(along: spawn.along, right: spawn.right, up: spawn.up)
+        // Start on a flap setting the lever has: the nearest one, or the larger of two that are equally near.
+        let flaps = aircraft.config.flapDetents.min {
+            let a = abs($0 - spawn.flaps), b = abs($1 - spawn.flaps)
+            return abs(a - b) < 1e-9 ? $0 > $1 : a < b
+        } ?? spawn.flaps
         // Trim in still air at this altitude, then add the wind so the airspeed stays what was asked.
         let gearDown = speed < GameplayDirector.gearDownSpeed(for: aircraft)
-        let trim = aircraft.model.trimLevel(trueAirspeed: speed, altitude: -p.z, flaps: spawn.flaps, gear: gearDown ? 1 : 0)
+        let trim = aircraft.model.trimLevel(trueAirspeed: speed, altitude: -p.z, flaps: flaps, gear: gearDown ? 1 : 0)
         let attitude = Quaternion(roll: 0, pitch: trim.alpha, yaw: heading)
         let windBody = attitude.conjugate.rotate(wind)
         var s = AircraftState(positionNED: p, velocityBody: trim.state.velocityBody + windBody,

@@ -61,3 +61,22 @@ which unlocks Twin Bandits. A test plays the whole chain to make sure nothing de
 5. The new combat tests in `SFGameplayTests` (Damage, Radar, Countermeasures, Dogfight, CombatWeapon, CombatSession,
    CombatMission) need to pass in CI.
 6. Feel and balance: flying every mission in each allowed aircraft, with the fighter's limiter gain and the missile envelope.
+
+## Ground school
+
+- A flight school lesson can carry a ground lesson (`FlightLesson.groundLessonID`): reading, a quiz, and the steps of
+  the matching flight. The flight opens once the quiz is passed. The course has no dates or daily limits, and every quiz
+  answer is saved, so a learner can stop at any time and pick it up later.
+- The first is "Four Forces, Straight and Level", second in the course. It is written for US private pilot training from
+  the FAA handbooks it cites. Its quiz has three choices per question, like the FAA knowledge test, but the questions are
+  original.
+- Its mission `straight-and-level` uses the `holdLevel` objective: height, heading and airspeed all inside their limits at
+  once. The limits (200 ft, 20 degrees, 10 knots) are the ones in FAA-S-ACS-6C, task VIII.A. How long to hold is our choice.
+  The HUD line under the timer says what to fix (`MissionRuntime.coaching`).
+- Every lesson, checkride and the first-flight tutorial is flown in `FlightSchoolCurriculum.aircraft`, the Cessna 172S.
+  Lesson speeds are indicated airspeed, so they match the 172's gauge. The power and trim in a lesson's flight steps are
+  for that aircraft: `LessonAircraftTests` flies the lessons in it, and `GroundSchoolTests` checks the numbers, so a
+  change to the 172's flight model that makes the text wrong fails a test.
+- To add a lesson: write it in its own `GroundLesson+Name.swift`, add it to `GroundSchool.lessons`, and name it in a
+  `FlightLesson`. `GroundSchoolTests` checks every lesson.
+- `GroundLessonView` (SwiftUI) needs a look on an iPhone, iPad and Mac. It cannot be run on Linux.

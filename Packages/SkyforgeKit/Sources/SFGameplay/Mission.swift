@@ -67,6 +67,26 @@ public struct SurvivorSpawn: Sendable, Codable, Equatable, Identifiable {
     public func ned(_ f: RunwayFrame) -> SIMD3<Double> { f.ned(along: along, right: right, up: 0) }
 }
 
+/// Limits for flying straight and level. Heights are metres above the runway, headings are degrees to the right of
+/// the runway heading, and speeds are indicated airspeed (m/s), so the limits match what the pilot reads.
+public struct LevelHold: Sendable, Codable, Equatable {
+    public var up: Double
+    public var altitudeTolerance: Double
+    public var headingOffsetDeg: Double
+    public var headingToleranceDeg: Double
+    public var airspeed: Double
+    public var airspeedTolerance: Double
+    /// Seconds to stay inside all the limits.
+    public var hold: Double
+
+    public init(up: Double, altitudeTolerance: Double, headingOffsetDeg: Double = 0, headingToleranceDeg: Double,
+                airspeed: Double, airspeedTolerance: Double, hold: Double) {
+        self.up = up; self.altitudeTolerance = altitudeTolerance
+        self.headingOffsetDeg = headingOffsetDeg; self.headingToleranceDeg = headingToleranceDeg
+        self.airspeed = airspeed; self.airspeedTolerance = airspeedTolerance; self.hold = hold
+    }
+}
+
 public enum ObjectiveKind: Sendable, Codable, Equatable {
     /// Become airborne and reach this height above the ground.
     case takeoff(minHeightAGL: Double)
@@ -106,6 +126,8 @@ public enum ObjectiveKind: Sendable, Codable, Equatable {
     case spotSurvivor(survivorID: String, within: Double, maxAGL: Double, hold: Double)
     /// Hook up to a tanker's boom or drogue and take `kilograms` of fuel while in stable contact (see Refueling).
     case refuel(tankerID: String, method: RefuelMethod, kilograms: Double)
+    /// Hold altitude, heading and airspeed together. The timer runs down while any one is outside its limits.
+    case holdLevel(LevelHold)
 }
 
 public struct MissionObjective: Sendable, Codable, Equatable, Identifiable {
@@ -307,6 +329,9 @@ public struct MissionDefinition: Sendable, Codable, Equatable, Identifiable {
             case .spotSurvivor(let s, let within, let maxAGL, let hold):
                 if !survivorIDs.contains(s) { out.append("\(o.id): unknown survivor id") }
                 if within <= 0 || maxAGL <= 0 || hold < 0 { out.append("\(o.id): bad spot limits") }
+            case .holdLevel(let l):
+                if l.altitudeTolerance <= 0 || l.headingToleranceDeg <= 0 || l.airspeedTolerance <= 0
+                    || l.airspeed <= l.airspeedTolerance || l.hold <= 0 { out.append("\(o.id): bad level flight limits") }
             case .takeoff, .flyTo: break
             }
         }

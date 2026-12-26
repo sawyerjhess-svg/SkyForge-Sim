@@ -12,7 +12,7 @@ public enum MissionCatalog {
     public static let firstFlight = MissionDefinition(
         id: "first-flight", title: "First Flight", category: .training,
         briefing: "Line up, take off, climb to 1,500 ft above the field and fly to the marker 4.5 km down the extended centreline.",
-        difficulty: 1, recommendedAircraft: AircraftCatalog.sf1Trainer.id, allowedRoles: civil,
+        difficulty: 1, recommendedAircraft: FlightSchoolCurriculum.aircraft.id, allowedRoles: civil,
         spawn: MissionSpawn(along: 60, onRunway: true),
         objectives: [
             MissionObjective(id: "takeoff", title: "Take off", kind: .takeoff(minHeightAGL: 30), points: 100),
@@ -21,10 +21,31 @@ public enum MissionCatalog {
         ],
         parTime: 300, timeLimit: 720, areaRadius: 20_000)
 
+    /// The flight that goes with the first ground school lesson. It starts in the air, already at the height to hold.
+    /// The limits are the FAA private pilot ones for straight-and-level flight: 200 ft, 20 degrees and 10 knots.
+    /// 47.4 m/s is about 90 knots on the Cessna 172's airspeed indicator at this height.
+    /// The start is 8 km before the runway so that the whole flight stays well clear of the hills past Monterey.
+    public static let straightAndLevel = MissionDefinition(
+        id: "straight-and-level", title: "Straight and Level", category: .training,
+        briefing: "Hold your height, heading and speed. Then slow down and speed up again without climbing or sinking.",
+        difficulty: 1, recommendedAircraft: FlightSchoolCurriculum.aircraft.id, allowedRoles: [.lightTrainer],
+        spawn: MissionSpawn(along: -8_000, up: 900, speed: .fixed(47.4)),
+        objectives: [
+            MissionObjective(id: "cruise", title: "Hold 90 knots, straight and level", kind: .holdLevel(levelHold(knots: 90, seconds: 30))),
+            MissionObjective(id: "slow", title: "Slow to 70 knots, same height", kind: .holdLevel(levelHold(knots: 70, seconds: 20))),
+            MissionObjective(id: "speed-up", title: "Back to 90 knots, same height", kind: .holdLevel(levelHold(knots: 90, seconds: 20))),
+        ],
+        parTime: 210, timeLimit: 480, areaRadius: 30_000, unlock: .mission("first-flight"))
+
+    private static func levelHold(knots: Double, seconds: Double) -> LevelHold {
+        LevelHold(up: 900, altitudeTolerance: 200 * Conv.feetToMetres, headingToleranceDeg: 20,
+                  airspeed: knots * Conv.knotsToMS, airspeedTolerance: 10 * Conv.knotsToMS, hold: seconds)
+    }
+
     public static let patternLanding = MissionDefinition(
         id: "pattern-landing", title: "Traffic Pattern", category: .landing,
         briefing: "Fly a left-hand rectangular circuit at 1,000 ft and land on the runway. Capture the three-degree path on final.",
-        difficulty: 2, recommendedAircraft: AircraftCatalog.sf1Trainer.id, allowedRoles: civil,
+        difficulty: 2, recommendedAircraft: FlightSchoolCurriculum.aircraft.id, allowedRoles: civil,
         spawn: MissionSpawn(along: 1_500, up: 280, flaps: 0),
         wind: MissionWind(fromRelativeDegrees: 20, knots: 6),
         objectives: [
@@ -39,7 +60,7 @@ public enum MissionCatalog {
     public static let precisionLanding = MissionDefinition(
         id: "precision-landing", title: "Crosswind Precision", category: .landing,
         briefing: "Established on a two-mile final with a 12 knot crosswind from the right. Touch down in the zone, gently.",
-        difficulty: 3, recommendedAircraft: AircraftCatalog.sf1Trainer.id, allowedRoles: civil,
+        difficulty: 3, recommendedAircraft: FlightSchoolCurriculum.aircraft.id, allowedRoles: civil,
         spawn: MissionSpawn(along: -2_500, up: 135, speed: .approach, flaps: 0.5),
         wind: MissionWind(fromRelativeDegrees: 80, knots: 12),
         objectives: [
@@ -239,7 +260,7 @@ public enum MissionCatalog {
     public static let ifrApproach = MissionDefinition(
         id: "ifr-approach", title: "Instrument Approach", category: .landing,
         briefing: "Join the final approach 4 km out at the glideslope. Hold the centreline and the 3 degree path to the threshold. Stray more than 30 m for longer than 3 seconds and the approach fails.",
-        difficulty: 4, recommendedAircraft: AircraftCatalog.sfCruiser.id, allowedRoles: civil,
+        difficulty: 4, recommendedAircraft: FlightSchoolCurriculum.aircraft.id, allowedRoles: civil,
         spawn: MissionSpawn(along: -5_000, up: 262, speed: .approach),
         objectives: [
             MissionObjective(id: "glidepath", title: "Fly the glidepath to the threshold", kind: .ifrApproach(gateDistance: 4_000, glideslopeDeg: 3, tolerance: 30, graceTime: 3), points: 500),
@@ -395,5 +416,5 @@ public enum MissionCatalog {
     public static func mission(id: String) -> MissionDefinition? { all.first { $0.id == id } }
     public static func missions(in category: MissionCategory) -> [MissionDefinition] { all.filter { $0.category == category } }
 
-    public static let all: [MissionDefinition] = [firstFlight, patternLanding, precisionLanding, wingman, intercept, gunnery, lowLevel, dogfight, coastalSurvey, twinBandits, bushStrip, airportTour, valleyRun, waterDropRun, rescuePickup, airshowLoop, radarIntercept, twoShipDefence, ifrApproach, cargoRun, engineOutLanding, scooperFirefight, gateRun, aileronRollPractice, sarGridSearch, sarMedevacStrip, sarTwoSurvivors, boomRefuel, formationEscort]
+    public static let all: [MissionDefinition] = [firstFlight, straightAndLevel, patternLanding, precisionLanding, wingman, intercept, gunnery, lowLevel, dogfight, coastalSurvey, twinBandits, bushStrip, airportTour, valleyRun, waterDropRun, rescuePickup, airshowLoop, radarIntercept, twoShipDefence, ifrApproach, cargoRun, engineOutLanding, scooperFirefight, gateRun, aileronRollPractice, sarGridSearch, sarMedevacStrip, sarTwoSurvivors, boomRefuel, formationEscort]
 }

@@ -1,10 +1,13 @@
 // SKYFORGE — Apache-2.0
-// Flight school menu: the course in order, with what is locked, open and passed. Tapping an open lesson flies it.
+// Flight school menu: the course in order, with what is locked, open and passed. Tapping an open lesson
+// flies it, or opens its reading and quiz first when it has them.
 #if canImport(SwiftUI) && canImport(MetalKit)
 import SwiftUI
 import SFGameplay
 
 struct FlightSchoolView: View {
+    /// True while a flight covers the menu. The course is read again when it ends.
+    let isFlying: Bool
     let onStart: (FlightLesson) -> Void
     @State private var progress = FlightSchoolStore(url: FlightSchoolStore.defaultURL).load()
     @Environment(\.dismiss) private var dismiss
@@ -31,23 +34,40 @@ struct FlightSchoolView: View {
             }
         }
         .navigationTitle("Flight school")
-        .onAppear { progress = FlightSchoolStore(url: FlightSchoolStore.defaultURL).load() }
+        .onAppear(perform: reload)
+        .onChange(of: isFlying) { _, flying in if !flying { reload() } }
     }
 
-    private func lessonRow(_ lesson: FlightLesson) -> some View {
+    private func reload() { progress = FlightSchoolStore(url: FlightSchoolStore.defaultURL).load() }
+
+    @ViewBuilder private func lessonRow(_ lesson: FlightLesson) -> some View {
         let open = progress.isUnlocked(lesson)
-        return Button {
-            onStart(lesson)
-            dismiss()
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(lesson.title).font(.headline)
-                Text(status(for: lesson)).font(.caption).foregroundStyle(.secondary)
+        if let ground = lesson.groundLesson {
+            NavigationLink {
+                GroundLessonView(lesson: ground) { onStart(lesson) }
+            } label: {
+                rowLabel(lesson)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .disabled(!open)
+            .accessibilityHint(open ? "Opens the reading and quiz" : "Locked until the lesson before it is passed")
+        } else {
+            Button {
+                onStart(lesson)
+                dismiss()
+            } label: {
+                rowLabel(lesson)
+            }
+            .disabled(!open)
+            .accessibilityHint(open ? "Starts this lesson" : "Locked until the lesson before it is passed")
         }
-        .disabled(!open)
-        .accessibilityHint(open ? "Starts this lesson" : "Locked until the lesson before it is passed")
+    }
+
+    private func rowLabel(_ lesson: FlightLesson) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(lesson.title).font(.headline)
+            Text(status(for: lesson)).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func status(for lesson: FlightLesson) -> String {
@@ -58,6 +78,9 @@ struct FlightSchoolView: View {
         if lesson.kind == .checkride {
             let attempts = progress.checkrideAttempts[lesson.id] ?? 0
             return attempts == 0 ? "Checkride. Stricter standards." : "Checkride. Attempts so far: \(attempts)."
+        }
+        if lesson.groundLesson != nil {
+            return progress.isReadyToFly(lesson) ? "Quiz passed. Ready to fly." : "Read, take the quiz, then fly."
         }
         return lesson.instructorBriefing.first ?? "Ready to fly"
     }

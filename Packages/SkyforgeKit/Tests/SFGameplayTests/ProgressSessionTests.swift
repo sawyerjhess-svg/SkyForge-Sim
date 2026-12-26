@@ -19,7 +19,7 @@ import SFFlightModel
     @Test func recordingUnlocksAndKeepsBests() {
         var p = PlayerProgress()
         let unlocked = p.record(result("first-flight"))
-        #expect(unlocked.aircraft.map(\.id) == [AircraftCatalog.sfAerobat.id] && unlocked.missions.map(\.id) == ["pattern-landing"])
+        #expect(unlocked.aircraft.map(\.id) == [AircraftCatalog.sfAerobat.id] && unlocked.missions.map(\.id) == ["straight-and-level", "pattern-landing"])
         p.record(result("first-flight", score: 150, medal: .bronze, elapsed: 120))
         p.record(result("first-flight", success: false, score: 0, medal: .none))
         let r = p.records["first-flight"]!

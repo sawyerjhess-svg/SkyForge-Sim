@@ -14,13 +14,17 @@ public struct FlightSample: Sendable, Equatable {
     public var crashReason: String?
     /// Body rates p, q, r (rad/s). Only the roll and pitch rates are used, by aileron-roll objectives.
     public var bodyRates: SIMD3<Double>
+    /// Where the nose points (rad, true). Nil uses the ground track, which is the same in still air.
+    public var heading: Double?
+    /// Indicated airspeed (m/s), with the aircraft's own instrument error. Nil uses the speed over the ground frame, which is close in still air at low altitude.
+    public var indicatedAirspeed: Double?
 
     public init(time: Double, positionNED: SIMD3<Double>, velocityNED: SIMD3<Double>, heightAGL: Double,
                 onGround: Bool, crashed: Bool = false, crashReason: String? = nil,
-                bodyRates: SIMD3<Double> = .zero) {
+                bodyRates: SIMD3<Double> = .zero, heading: Double? = nil, indicatedAirspeed: Double? = nil) {
         self.time = time; self.positionNED = positionNED; self.velocityNED = velocityNED
         self.heightAGL = heightAGL; self.onGround = onGround; self.crashed = crashed; self.crashReason = crashReason
-        self.bodyRates = bodyRates
+        self.bodyRates = bodyRates; self.heading = heading; self.indicatedAirspeed = indicatedAirspeed
     }
 
     public var groundSpeed: Double { (velocityNED.x * velocityNED.x + velocityNED.y * velocityNED.y).squareRoot() }
@@ -48,6 +52,8 @@ public struct MissionRuntime: Sendable {
     public private(set) var objectiveIndex = 0
     /// 0...1 progress of the current objective for the HUD.
     public private(set) var progress = 0.0
+    /// Live advice for the current objective, such as "Climb 240 ft". Only level flight objectives give any.
+    public private(set) var coaching: String?
     public private(set) var elapsed = 0.0
     public private(set) var result: MissionResult?
     /// Points earned per completed objective id.
@@ -159,6 +165,7 @@ public struct MissionRuntime: Sendable {
     }
 
     private mutating func beginObjective(sample: FlightSample, targets: [AITarget]) {
+        coaching = nil
         hold = 0; routeIndex = 0; belowTime = 0; outOfBandTime = 0
         loopRef = nil; loopPrev = nil; loopAngle = 0; glideOutTime = 0
         gatePrev = nil; rollAngle = 0; rollCross = 0
@@ -189,6 +196,7 @@ public struct MissionRuntime: Sendable {
 
     private mutating func finish(_ s: MissionStatus, events: inout [MissionEvent], overstress: Double) -> [MissionEvent] {
         status = s
+        coaching = nil
         let success = s == .succeeded
         var reason: String?
         if case .failed(let r) = s { reason = r }
@@ -363,6 +371,14 @@ public struct MissionRuntime: Sendable {
             if inView { hold += dt } else { hold = 0 }
             progress = max(0, min(1, hold / max(0.1, holdTime)))
             return hold >= holdTime ? .completed(quality: 1) : .running
+        case .holdLevel(let limits):
+            let state = LevelFlightCheck(limits: limits, sample: s, frame: frame)
+            coaching = state.advice
+            // Outside the limits the timer runs back at twice the rate, so a short wobble does not lose everything.
+            hold = state.isInside ? hold + dt : max(0, hold - 2 * dt)
+            progress = max(0, min(1, hold / limits.hold))
+            return hold >= limits.hold ? .completed(quality: 1) : .running
+
         case .refuel(let tankerID, let method, let kilograms):
             guard let tanker = targets.first(where: { $0.id == tankerID }), !tanker.destroyed else {
                 return .failed("Lost the tanker")

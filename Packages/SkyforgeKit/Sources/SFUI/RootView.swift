@@ -32,7 +32,7 @@ public struct SkyforgeRootView: View {
     public init() {}
 
     private var tutorialScreen: some View {
-        QuickFlightView(location: .defaultStart, aircraft: AircraftCatalog.sf1Trainer, tutorial: true,
+        QuickFlightView(location: .defaultStart, aircraft: FlightSchoolCurriculum.aircraft, tutorial: true,
                         onTutorialFinished: { tutorialCompleted = true; startDiscoveryFlight = true })
     }
 
@@ -49,17 +49,17 @@ public struct SkyforgeRootView: View {
         startDiscoveryFlight = false
         guard let lesson = FlightSchoolCurriculum.lesson(id: "fs-discovery"),
               let mission = MissionCatalog.mission(id: lesson.missionID) else { return }
-        flightAircraft = AircraftCatalog.sf1Trainer
+        flightAircraft = FlightSchoolCurriculum.aircraft
         flightMission = mission
         flightLesson = lesson
         flightLocation = .defaultStart
         showingFlight = true
     }
 
-    /// Flies one flight school lesson in the lesson's own mission, in the trainer.
+    /// Flies one flight school lesson in the lesson's own mission, in the flight school's aircraft.
     private func startLesson(_ lesson: FlightLesson) {
         guard let mission = MissionCatalog.mission(id: lesson.missionID) else { return }
-        flightAircraft = AircraftCatalog.sf1Trainer
+        flightAircraft = FlightSchoolCurriculum.aircraft
         flightMission = mission
         flightLesson = lesson
         flightLocation = .defaultStart
@@ -80,9 +80,9 @@ public struct SkyforgeRootView: View {
                         .buttonStyle(.plain)
                         Divider().padding(.leading, 60)
                         NavigationLink {
-                            FlightSchoolView(onStart: startLesson)
+                            FlightSchoolView(isFlying: showingFlight, onStart: startLesson)
                         } label: {
-                            SFHubRowLabel(title: "Flight school", subtitle: "Lessons and checkrides, in order", symbol: "book.closed")
+                            SFHubRowLabel(title: "Flight school", subtitle: "Lessons and checkrides in the Cessna 172", symbol: "book.closed")
                         }
                         .buttonStyle(.plain)
                         Divider().padding(.leading, 60)
