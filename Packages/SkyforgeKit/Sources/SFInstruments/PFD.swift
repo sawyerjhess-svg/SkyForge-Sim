@@ -59,9 +59,10 @@ public enum PFD {
         let bands = 64
         for i in 0..<bands {
             let f = Double(i) / Double(bands - 1)
-            let h0 = pow(Double(i) / Double(bands), 1.6) * span, h1 = pow(Double(i + 1) / Double(bands), 1.6) * span + 0.5
-            b.rect(-span, h0, span, h1, SteamGauges.mix(RGBA(hex: 0x3B8DE0), RGBA(hex: 0x0D3A7A), f))
-            b.rect(-span, -h1, span, -h0, SteamGauges.mix(RGBA(hex: 0x8A5A2B), RGBA(hex: 0x3E2510), f))
+            // Each band runs to the edge and the next one covers it, so no seams show between them.
+            let h0 = pow(Double(i) / Double(bands), 1.6) * span
+            b.rect(-span, h0, span, span, SteamGauges.mix(RGBA(hex: 0x3B8DE0), RGBA(hex: 0x0D3A7A), f))
+            b.rect(-span, -span, span, -h0, SteamGauges.mix(RGBA(hex: 0x8A5A2B), RGBA(hex: 0x3E2510), f))
         }
         b.line(Point2(-span, 0), Point2(span, 0), width: 2.5, P.marking)
         b.restore()
