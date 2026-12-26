@@ -66,7 +66,8 @@ extension Cessna172 {
         inner = inner.seam(gap, width: 0.004) { p, _ in p.x < 0.62 && abs(p.y) > 0.2 ? doorEdge(p) : 1 }
         k.add(inner)
         k.use(trim, .cabin)
-        k.reveal(cut.edge, depth: { _, n in n * -0.012 }, toward: { m in V(m.x, 0, m.z - 0.02) - m })
+        // Reaches out to the skin: the skin's own reveal is not drawn from the cabin, so a shorter one lets the ground show at the sills.
+        k.reveal(cut.edge, depth: { _, n in n * -0.0255 }, toward: { m in V(m.x, 0, m.z - 0.02) - m })
         // Rolled rubber round each window.
         // Floor, tunnel, firewall and rear bulkhead.
         k.use(carpet, .cabin, 0.95)
