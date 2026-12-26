@@ -35,6 +35,9 @@ public struct PropulsionConfig: Sendable, Codable, Equatable {
     /// Idle thrust as a fraction of dry thrust.
     public var idleFraction: Double = 0.04
 
+    /// Wing area (m^2) in each propeller's slipstream. Used with `ControlInputs.engines`; 0 = ignored.
+    public var blownWingArea: Double = 0
+
     /// Windmilling drag area (m^2) of a failed, unfeathered engine.
     public var windmillDragArea: Double = 0.4
 

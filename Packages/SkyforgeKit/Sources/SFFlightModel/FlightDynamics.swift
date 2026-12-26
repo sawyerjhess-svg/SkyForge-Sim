@@ -19,6 +19,9 @@ public struct ControlInputs: Sendable, Equatable, Codable {
     public var speedbrake: Double = 0 // 0 … 1
     /// Bit i set = engine i failed (engine 0 is the right-most).
     public var engineFailureMask: Int = 0
+    /// Thrust and torque per engine from a powerplant model (`ConstantSpeedEngine`). Empty: the flight model works
+    /// thrust out from `throttle` itself. Not recorded, since it follows from the levers.
+    public var engines: [EngineForce] = []
     public init() {}
     public init(elevator: Double = 0, aileron: Double = 0, rudder: Double = 0, throttle: Double = 0, flaps: Double = 0, brakes: Double = 0, elevatorTrim: Double = 0,
                 gear: Double = 1, speedbrake: Double = 0, engineFailureMask: Int = 0) {
@@ -46,10 +49,12 @@ public struct ControlInputs: Sendable, Equatable, Codable {
     /// Inputs clamped to their valid ranges (NaN becomes neutral).
     public var sanitized: ControlInputs {
         func c(_ x: Double, _ lo: Double, _ hi: Double) -> Double { x.isFinite ? min(hi, max(lo, x)) : 0 }
-        return ControlInputs(elevator: c(elevator, -1, 1), aileron: c(aileron, -1, 1), rudder: c(rudder, -1, 1),
+        var clean = ControlInputs(elevator: c(elevator, -1, 1), aileron: c(aileron, -1, 1), rudder: c(rudder, -1, 1),
                              throttle: c(throttle, 0, 1), flaps: c(flaps, 0, 1), brakes: c(brakes, 0, 1),
                              elevatorTrim: c(elevatorTrim, -1, 1), gear: gear.isFinite ? c(gear, 0, 1) : 1,
                              speedbrake: c(speedbrake, 0, 1), engineFailureMask: engineFailureMask)
+        if !engines.isEmpty { clean.engines = engines.map { $0.isFinite ? $0 : EngineForce(rotation: $0.rotation.isFinite ? $0.rotation : 1) } }
+        return clean
     }
 }
 
@@ -238,7 +243,27 @@ public struct FlightModel: Sendable {
         }
 
         // Propulsion
-        if let p = c.propulsion {
+        if let p = c.propulsion, !input.engines.isEmpty {
+            let alphaClamped = clamp(out.alpha, -0.3, 0.3)
+            let qbar = 0.5 * atm.density * speed * speed
+            var thrustSum = 0.0
+            for (i, e) in input.engines.prefix(max(0, min(p.engineCount, 8))).enumerated() {
+                let y = p.enginePosition(i)
+                force.x += e.thrust
+                // P-factor and torque reverse with the direction of rotation.
+                moment.z += -y * e.thrust - max(0, e.thrust) * p.pFactorArm * alphaClamped * e.rotation
+                moment.x += -p.propTorqueRoll * e.shaftTorque * e.rotation
+                // The slipstream blows part of the wing, so a working engine lifts its own side.
+                if qbar > 1, p.blownWingArea > 0 {
+                    let lift = min(e.slipstreamPressure, 1.2 * qbar) * p.blownWingArea * clamp(out.liftCoefficient, -1, 2)
+                    force.z -= lift * cos(out.alpha)
+                    force.x += lift * sin(out.alpha)
+                    moment.x -= y * lift
+                }
+                thrustSum += e.thrust
+            }
+            out.thrust = thrustSum
+        } else if let p = c.propulsion {
             let altGeo = env.originHeight + s.altitude
             let omega = max(p.maxRPM, 1) * 2 * Double.pi / 60
             let alphaClamped = clamp(out.alpha, -0.3, 0.3)
