@@ -33,6 +33,73 @@ import SFPreview
         #expect(s.data.indicatedAirspeedKt > 50)
     }
 
+    /// Metres rolled from about 40 kt to a stop (or for 20 s), with these controls held.
+    private func rollout(_ device: InputMapper.DeviceState) -> Double {
+        var s = QuickFlightSession(world: Self.world, start: .runway)
+        while s.data.groundSpeedKt < 40 && s.time < 40 {
+            s.update(realDt: 1.0 / 60, device: .init(analog: [TouchControls.throttle: 1]))
+        }
+        let from = s.positionENU
+        var held = device
+        held.analog[TouchControls.throttle] = 0
+        for _ in 0..<(20 * 60) where s.data.groundSpeedKt > 1 { s.update(realDt: 1.0 / 60, device: held) }
+        #expect(!s.crashed)
+        let d = s.positionENU - from
+        return (d * d).sum().squareRoot()
+    }
+
+    @Test func theBrakeButtonStopsTheAircraft() {
+        let coasting = rollout(.init())
+        let touch = rollout(.init(pressed: [TouchControls.brake]))
+        let pad = rollout(.init(analog: ["gamepad.leftTrigger": 1]))
+        #expect(touch < 0.4 * coasting, "braked \(touch) m, coasted \(coasting) m")
+        #expect(abs(pad - touch) < 1)
+    }
+
+    @Test func trimButtonsHoldTheirPositionAndRespondAtTheStops() {
+        var s = QuickFlightSession(world: Self.world, start: .runway)
+        func run(_ seconds: Double, _ d: InputMapper.DeviceState) {
+            for _ in 0..<Int(seconds * 60) { s.update(realDt: 1.0 / 60, device: d) }
+        }
+        run(1, .init(pressed: [TouchControls.trimUp]))
+        #expect(abs(s.elevatorTrim - QuickFlightSession.trimRate) < 1e-9)
+        run(2, .init())                                                       // released: it stays
+        #expect(abs(s.elevatorTrim - QuickFlightSession.trimRate) < 1e-9)
+        #expect(abs(s.inputs.elevator - 0.5 * QuickFlightSession.trimRate) < 1e-9)
+        run(1, .init(pressed: [TouchControls.trimUp, TouchControls.trimDown]))  // both: no movement
+        #expect(abs(s.elevatorTrim - QuickFlightSession.trimRate) < 1e-9)
+        // Keyboard trim adds, the total stops at 1, and the button works back from there at once.
+        run(20, .init(analog: [KeyHoldID.trim: 0.6], pressed: ["gamepad.rightShoulder"]))
+        #expect(s.elevatorTrim == 1)
+        run(1, .init(analog: [KeyHoldID.trim: 0.6], pressed: [TouchControls.trimDown]))
+        #expect(abs(s.elevatorTrim - (1 - QuickFlightSession.trimRate)) < 1e-9)
+    }
+
+    @Test func trimHoldsLevelFlightHandsOff() {
+        // Level at 90 kt needs some elevator. Run it in with the trim button alone, then let go of everything.
+        let model = FlightModel(config: .sf1Trainer)
+        let level = model.trimLevel(trueAirspeed: 90 * 0.514444, altitude: 600)
+        func fly(trimmed: Bool) -> Double {
+            var s = QuickFlightSession(world: Self.world, start: .final)
+            var state = level.state
+            state.positionNED = SIMD3(0, 0, -600)
+            let needed = level.inputs.elevator / 0.5
+            // Run the trim in first, then place the aircraft in level flight with it set.
+            let button = needed > 0 ? TouchControls.trimUp : TouchControls.trimDown
+            var frames = 0
+            while trimmed && abs(s.elevatorTrim) < abs(needed) && frames < 60 * 10 {
+                s.update(realDt: 1.0 / 60, device: .init(pressed: [button])); frames += 1
+            }
+            s.place(state: state, inputs: level.inputs)
+            let hands = InputMapper.DeviceState(analog: [TouchControls.throttle: level.inputs.throttle])
+            for _ in 0..<(20 * 60) { s.update(realDt: 1.0 / 60, device: hands) }
+            return s.state.altitude - 600
+        }
+        let off = fly(trimmed: false), on = fly(trimmed: true)
+        #expect(abs(on) < 30, "\(on) m in 20 s")
+        #expect(abs(on) < 0.5 * abs(off))
+    }
+
     @Test func finalApproachStartIsFlyable() {
         var s = QuickFlightSession(world: Self.world, start: .final)
         let agl0 = s.heightAboveGround

@@ -12,11 +12,16 @@ import UIKit
 #endif
 
 #if os(iOS)
-/// On-screen flight controls for iPhone and iPad: stick, throttle, rudder, flap buttons and, when enabled,
-/// device tilt. Each control publishes a DeviceState that the flight mapper reads, so the sensitivity in
-/// `TouchLayout` and any rebinding apply. Camera gestures are a separate surface (`CameraGestureSurface`).
+/// On-screen flight controls for iPhone and iPad: throttle, rudder, flaps, brake and trim, with device tilt for
+/// roll and pitch. The on-screen stick replaces tilt when tilt is turned off or the device has no motion sensor.
+/// Each control publishes a DeviceState that the flight mapper reads, so the sensitivity in `TouchLayout` and any
+/// rebinding apply. Camera gestures are a separate surface (`CameraGestureSurface`).
 public struct TouchFlightControls: View {
     public let layout: TouchLayout
+    /// Trim in effect, -1 (nose down) … 1 (nose up), for the readout.
+    public let trim: Double
+    /// Changes when a flight starts or restarts: the current hold then becomes level flight.
+    public let flightID: Int
     public var onChange: (InputMapper.DeviceState) -> Void
     @State private var stick = TouchStick(centerX: 0, centerY: 0, radius: 1)
     @State private var throttle = TouchThrottle(minY: 0, maxY: 1, value: 0)
@@ -25,10 +30,14 @@ public struct TouchFlightControls: View {
     @State private var tilt: MotionTiltInput?
     private let tick = Timer.publish(every: 1.0 / 60, on: .main, in: .common).autoconnect()
 
-    public init(layout: TouchLayout, onChange: @escaping (InputMapper.DeviceState) -> Void) {
+    public init(layout: TouchLayout, trim: Double, flightID: Int, onChange: @escaping (InputMapper.DeviceState) -> Void) {
         self.layout = layout.clamped
+        self.trim = trim
+        self.flightID = flightID
         self.onChange = onChange
     }
+
+    private var steersByTilt: Bool { layout.tiltEnabled && (tilt?.isAvailable ?? true) }
 
     public var body: some View {
         let c = layout
@@ -40,13 +49,17 @@ public struct TouchFlightControls: View {
                 if c.stickSide == .right {
                     throttleLever(c)
                     Spacer(minLength: 0)
-                    flapColumn(c)
-                    Spacer(minLength: 0)
-                    stickPad(c)
+                    buttonCluster(c)
+                    if !steersByTilt {
+                        Spacer(minLength: 0)
+                        stickPad(c)
+                    }
                 } else {
-                    stickPad(c)
-                    Spacer(minLength: 0)
-                    flapColumn(c)
+                    if !steersByTilt {
+                        stickPad(c)
+                        Spacer(minLength: 0)
+                    }
+                    buttonCluster(c)
                     Spacer(minLength: 0)
                     throttleLever(c)
                 }
@@ -55,7 +68,11 @@ public struct TouchFlightControls: View {
         .padding(24)
         .opacity(c.opacity)
         .onAppear { syncTilt() }
-        .onDisappear { tilt?.stop() }
+        .onDisappear {
+            tilt?.stop()
+            FlightOrientationLock.unlock()
+        }
+        .onChange(of: flightID) { _, _ in tilt?.recentre() }
         .onReceive(tick) { _ in
             if layout.tiltEnabled { publish() }
         }
@@ -66,8 +83,10 @@ public struct TouchFlightControls: View {
             tilt?.stop()
             return
         }
-        if tilt == nil { tilt = MotionTiltInput(orientation: .landscapeLeft) }
+        if tilt == nil { tilt = MotionTiltInput(reversePitch: layout.tiltReversePitch) }
         tilt?.start()
+        // Banking the device must not turn the screen.
+        if steersByTilt { FlightOrientationLock.lockLandscape() }
     }
 
     private func publish() {
@@ -152,24 +171,54 @@ public struct TouchFlightControls: View {
         }
     }
 
+    /// Flaps, brake and trim. Two columns where they fit, one on a narrow screen. The layout priority offers the
+    /// cluster all the free width, instead of a share split with the spacers.
+    private func buttonCluster(_ c: TouchLayout) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .bottom, spacing: 12 * c.scale) {
+                flapColumn(c)
+                trimColumn(c)
+            }
+            VStack(spacing: 12 * c.scale) {
+                flapColumn(c)
+                trimColumn(c)
+            }
+        }
+        .layoutPriority(1)
+    }
+
+    private func trimColumn(_ c: TouchLayout) -> some View {
+        VStack(spacing: 12 * c.scale) {
+            holdButton("Trim up", control: TouchControls.trimUp, c)
+            Text(TrimReadout.text(trim))
+                .font(.caption.monospacedDigit()).foregroundStyle(.white)
+                .frame(width: 96 * c.scale)
+                .accessibilityLabel("Trim")
+                .accessibilityValue(TrimReadout.text(trim))
+            holdButton("Trim down", control: TouchControls.trimDown, c)
+        }
+    }
+
     private func flapColumn(_ c: TouchLayout) -> some View {
         VStack(spacing: 12 * c.scale) {
-            if c.showFlapButtons {
-                flapButton("Flaps down", control: TouchControls.flapsDown, c)
-                flapButton("Flaps up", control: TouchControls.flapsUp, c)
-            }
-            if c.tiltEnabled {
-                Button("Level") {
-                    tilt?.calibrate()
+            if steersByTilt {
+                Button("Calibrate") {
+                    tilt?.recentre()
                     publish()
                 }
                 .buttonStyle(.borderedProminent)
+                .accessibilityHint("Makes the way you hold the device now level flight")
             }
+            if c.showFlapButtons {
+                holdButton("Flaps down", control: TouchControls.flapsDown, c)
+                holdButton("Flaps up", control: TouchControls.flapsUp, c)
+            }
+            holdButton("Brake", control: TouchControls.brake, c)
         }
     }
 
     /// A touch button: held while the finger is down, so the flight sees a pressed control for those frames.
-    private func flapButton(_ title: String, control: String, _ c: TouchLayout) -> some View {
+    private func holdButton(_ title: String, control: String, _ c: TouchLayout) -> some View {
         Text(title)
             .font(.caption.bold())
             .foregroundStyle(.white)
@@ -190,6 +239,27 @@ public struct TouchFlightControls: View {
                 })
             .accessibilityLabel(title)
             .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Keeps the app in landscape while the player steers by tilting, so a steep bank does not rotate the screen.
+/// The app delegate reports `mask` to UIKit.
+@MainActor
+public enum FlightOrientationLock {
+    public private(set) static var mask: UIInterfaceOrientationMask = .all
+
+    static func lockLandscape() { apply(.landscape) }
+    static func unlock() { apply(.all) }
+
+    private static func apply(_ new: UIInterfaceOrientationMask) {
+        mask = new
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            var controller = scene.keyWindow?.rootViewController
+            while let c = controller {
+                c.setNeedsUpdateOfSupportedInterfaceOrientations()
+                controller = c.presentedViewController
+            }
+        }
     }
 }
 
@@ -296,13 +366,13 @@ public struct BindingsView: View {
     }
 
     private func bound(_ t: BindingTarget) -> String {
-        let mapper = InputMapper(profiles: [.defaults, .touchDefaults, profile])
+        let mapper = InputMapper(profiles: [.defaults, .keyboardMouseDefaults, .touchDefaults, profile])
         let list = mapper.effectiveBindings(context: .flight, aircraftID: nil).filter { $0.target == t }
         return list.isEmpty ? "—" : list.map { b in (b.modifiers.map(\.rawValue).sorted() + [b.control]).joined(separator: "+") }.joined(separator: ", ")
     }
 
     private func begin(_ t: BindingTarget) {
-        let existing = InputMapper(profiles: [.defaults, .touchDefaults, profile]).effectiveBindings(context: .flight, aircraftID: nil)
+        let existing = InputMapper(profiles: [.defaults, .keyboardMouseDefaults, .touchDefaults, profile]).effectiveBindings(context: .flight, aircraftID: nil)
         capture = BindingCapture(target: t, existing: existing)
         lastTick = nil
         status = "Waiting for input for \(title(t))…"

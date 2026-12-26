@@ -2,6 +2,7 @@
 // PC-style settings menu. Values live in SFSettings (tested on Linux); this view edits them and saves on change.
 #if canImport(SwiftUI)
 import SwiftUI
+import SFInput
 import SFSettings
 
 /// Loads and saves SkySettings in UserDefaults. Unreadable data falls back to defaults.
@@ -43,6 +44,10 @@ public enum SettingsAvailability {
 
 public struct SettingsView: View {
     @State private var store = SettingsStore()
+    #if os(iOS)
+    @State private var touch = TouchSettingsStore.load()
+    @State private var touchSaveFailed = false
+    #endif
 
     public init() {}
 
@@ -145,7 +150,16 @@ public struct SettingsView: View {
     private var controlsSection: some View {
         Section {
             NavigationLink("Key bindings and buttons") { BindingsView() }
-            slider("Touch sensitivity", $store.settings.controls.touchSensitivity, 0.1...3.0)
+            #if os(iOS)
+            Toggle("Tilt to steer", isOn: $touch.tiltEnabled)
+                .onChange(of: touch) { _, new in
+                    do { try TouchSettingsStore.save(new); touchSaveFailed = false } catch { touchSaveFailed = true }
+                }
+            Toggle("Reverse tilt pitch", isOn: $touch.tiltReversePitch)
+                .disabled(!touch.tiltEnabled)
+            if touchSaveFailed { Text("Tilt settings could not be saved.").font(.footnote) }
+            #endif
+            slider("Touch and tilt sensitivity", $store.settings.controls.touchSensitivity, 0.1...3.0)
             slider("Dead zone scale", $store.settings.controls.deadZoneScale, 0...3.0)
             Toggle("Invert pitch", isOn: $store.settings.controls.invertPitch)
         } header: { Text("Controls") }

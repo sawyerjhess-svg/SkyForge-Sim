@@ -84,7 +84,13 @@ public enum FlightTimeOfDay: String, CaseIterable, Sendable {
 @MainActor
 final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     enum Status: Equatable { case loading(String), ready, failed(String) }
-    @Published var status: Status = .loading("Building the airfield…")
+    @Published var status: Status = .loading("Building the airfield…") {
+        didSet { if status == .ready && oldValue != .ready { flightID += 1 } }
+    }
+    /// Goes up when a flight starts or restarts. Tilt steering takes its level hold from that moment.
+    @Published private(set) var flightID = 0
+    /// Elevator trim in effect, for the on-screen readout.
+    @Published private(set) var trim = 0.0
     @Published var hud = InstrumentData()
     @Published var crashed = false
     /// In-cockpit view (3D panel with a live SF-1000 PFD) instead of the chase camera.
@@ -254,6 +260,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         careerRecorded = false   // a restarted free flight is a new flight, recorded at its own landing or crash
         gameplayHUD = nil; missionResult = nil; unlockMessage = nil; resultSaved = false
         fireHeld = false
+        keyboardMouse.resetHolds()   // a new flight starts with neutral trim
         tower = Self.makeTower(world: world, mission: mission, onRunway: start == .runway)
         atcLines = []
         ownshipPrompt = nil
@@ -403,6 +410,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     func restart(_ s: QuickFlightStart) {
         resetFlight(mission == nil ? s : start)
         crashed = false
+        flightID += 1
         if var t = tutorial { t.restartLesson(); tutorial = t }   // a crash restarts the lesson, not the whole tutorial
     }
 
@@ -520,6 +528,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         tutorialElapsed += dt
         if hudCounter % 2 == 0 {
             hud = session.data; crashed = session.crashed
+            if trim != session.elevatorTrim { trim = session.elevatorTrim }
             stepTutorial()
             if mission != nil || !spec.armament.isEmpty { gameplayHUD = director.hud(mach: machNumber, time: session.time) }
         }
@@ -842,9 +851,9 @@ public struct QuickFlightView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 #if os(iOS)
-                TouchFlightControls(layout: controller.touchLayout) { controller.touch = $0 }
+                TouchFlightControls(layout: controller.touchLayout, trim: controller.trim, flightID: controller.flightID) { controller.touch = $0 }
                 #else
-                Text("W/S pitch · A/D roll · Q/E rudder · gamepad right trigger throttle · F/Shift+F flaps")
+                Text("W/S pitch · A/D roll · Q/E rudder · gamepad right trigger throttle · F/Shift+F flaps · B or left trigger brakes · ] [ or shoulder buttons trim")
                     .font(.caption).padding(8).background(.black.opacity(0.4)).foregroundStyle(.white)
                 #endif
             }

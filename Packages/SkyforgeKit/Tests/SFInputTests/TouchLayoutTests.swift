@@ -40,7 +40,8 @@ import Foundation
     @Test func layoutRoundTripsAndRefusesNewerSchemas() throws {
         var layout = TouchLayout()
         layout.stickSide = .left
-        layout.tiltEnabled = true
+        layout.tiltEnabled = false
+        layout.tiltReversePitch = true
         let back = try TouchLayout.decode(try layout.encoded())
         #expect(back == layout)
         var future = layout
@@ -49,6 +50,14 @@ import Foundation
         #expect(throws: BindingProfile.ImportError.unsupportedSchema(TouchLayout.schemaVersion + 1)) {
             try TouchLayout.decode(futureData)
         }
+    }
+
+    @Test func tiltIsOnByDefaultAndOlderFilesKeepTheirSettings() throws {
+        #expect(TouchLayout().tiltEnabled)
+        let old = Data(#"{"schemaVersion":1,"stickSide":"left","scale":1.2,"tiltEnabled":false}"#.utf8)
+        let l = try TouchLayout.decode(old)
+        #expect(l.stickSide == .left && l.scale == 1.2 && !l.tiltEnabled)
+        #expect(!l.tiltReversePitch && l.showRudder)
     }
 
     @Test func pinchZoomsWithinLimitsAndDragOrbits() {

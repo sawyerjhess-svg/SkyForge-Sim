@@ -21,7 +21,8 @@ enum InputControlCatalog {
                           "gamepad.leftStickButton", "gamepad.rightStickButton",
                           "gamepad.menu", "gamepad.options", "gamepad.home", "gamepad.share"]
     static let touch = [TouchControls.stickX, TouchControls.stickY, TouchControls.throttle, TouchControls.rudder,
-                        TouchControls.flapsDown, TouchControls.flapsUp]
+                        TouchControls.flapsDown, TouchControls.flapsUp,
+                        TouchControls.brake, TouchControls.trimUp, TouchControls.trimDown]
     static let tilt = [TiltMapper.rollControl, TiltMapper.pitchControl]
 
     static let known: Set<String> = Set(keyLetters + keyDigits + keyNamed + gamepad + touch + tilt)
@@ -74,8 +75,9 @@ struct SimulatedInputHub: Sendable {
             if case .axis(let a) = b.target { return a }
             return nil
         })
-        // Pitch, roll, yaw and throttle are the core four. Everything else is tracked below as a known gap.
-        for core in [FlightAxis.pitch, .roll, .yaw, .throttle] {
+        // Everything else is tracked below as a known gap: flaps move in steps through actions, and trim runs on the
+        // trimUp and trimDown actions plus a held keyboard axis (`KeyHoldID.trim`).
+        for core in [FlightAxis.pitch, .roll, .yaw, .throttle, .brakes] {
             #expect(axes.contains(core), "\(core) has no default binding")
         }
         let missing = FlightAxis.allCases.filter { !axes.contains($0) }
@@ -84,13 +86,31 @@ struct SimulatedInputHub: Sendable {
         }
     }
 
+    @Test func brakesAndTrimWorkOnEveryKindOfDevice() {
+        var m = InputMapper(profiles: [.defaults, .keyboardMouseDefaults, .touchDefaults])
+        let released = InputMapper.DeviceState(analog: ["gamepad.leftTrigger": -1])
+        let halfway = InputMapper.DeviceState(analog: ["gamepad.leftTrigger": 0])
+        let full = InputMapper.DeviceState(analog: ["gamepad.leftTrigger": 1])
+        #expect(m.evaluate(released).axes[.brakes] == 0)
+        #expect(abs((m.evaluate(halfway).axes[.brakes] ?? 0) - 0.5) < 1e-9)
+        #expect(m.evaluate(full).axes[.brakes] == 1)
+        #expect(m.evaluate(.init(pressed: [TouchControls.brake])).axes[.brakes] == 1)
+        #expect(m.evaluate(.init(pressed: ["key.b"])).axes[.brakes] == 1)
+
+        #expect(m.evaluate(.init(pressed: [TouchControls.trimUp])).actions == [.trimUp])
+        #expect(m.evaluate(.init(pressed: [TouchControls.trimDown])).actions == [.trimDown])
+        #expect(m.evaluate(.init(pressed: ["gamepad.rightShoulder"])).actions == [.trimUp])
+        #expect(m.evaluate(.init(pressed: ["gamepad.leftShoulder"])).actions == [.trimDown])
+        #expect(m.evaluate(.init(analog: [KeyHoldID.trim: 0.3])).axes[.elevatorTrim] == 0.3)
+    }
+
     @Test func flightActionsHaveDefaultBindings() {
         let bound = Set(BindingProfile.defaults.bindings.compactMap { b -> FlightAction? in
             if case .action(let a) = b.target { return a }
             return nil
         })
         let missing = FlightAction.allCases.filter { !bound.contains($0) }
-        // Gear, parking brake, trim and reset have no default key or button yet.
+        // Gear, parking brake and reset have no default key or button yet.
         withKnownIssue("Default profile leaves these actions unbound: \(missing.map(\.rawValue).joined(separator: ", "))") {
             #expect(missing.isEmpty)
         }

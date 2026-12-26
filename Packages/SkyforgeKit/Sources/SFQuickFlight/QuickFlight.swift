@@ -481,6 +481,12 @@ public struct QuickFlightSession: Sendable {
     public private(set) var time = 0.0
     private var accumulator = 0.0
     private var lastFlapAction = false
+    /// Trim run in by buttons (touch, gamepad). It adds to the trim axis (keyboard, scroll).
+    private var buttonTrim = 0.0
+    /// Total elevator trim in effect, -1 (nose down) … 1 (nose up).
+    public private(set) var elevatorTrim = 0.0
+    /// Trim travel per second while a trim button is held: a tap moves it about 1%, some 70 ft/min on the SF-1 at 90 kt.
+    public static let trimRate = 0.1
     public static let dt = 1.0 / 120
     /// Optional control filter applied to the pilot's inputs before each step (a fly-by-wire limiter).
     public var inputFilter: (@Sendable (ControlInputs, AircraftState, FlightOutputs) -> ControlInputs)?
@@ -543,8 +549,13 @@ public struct QuickFlightSession: Sendable {
         // A NaN frame time would make the accumulator NaN for good (the fixed-step loop never runs again).
         guard !crashed, realDt.isFinite else { return }
         let out = mapper.evaluate(device, dt: realDt)
-        // Elevator trim (held keys or scroll with Option) offsets the pitch command.
-        inputs.elevator = min(1, max(-1, (out.axes[.pitch] ?? 0) + 0.5 * (out.axes[.elevatorTrim] ?? 0)))
+        // Elevator trim (buttons, held keys or scroll with Option) offsets the pitch command.
+        let axisTrim = out.axes[.elevatorTrim] ?? 0
+        let run = (out.actions.contains(.trimUp) ? 1.0 : 0) - (out.actions.contains(.trimDown) ? 1.0 : 0)
+        // Limit the total, so a button at the end of the travel responds as soon as it is reversed.
+        elevatorTrim = min(1, max(-1, axisTrim + buttonTrim + run * Self.trimRate * max(0, realDt)))
+        buttonTrim = elevatorTrim - axisTrim
+        inputs.elevator = min(1, max(-1, (out.axes[.pitch] ?? 0) + 0.5 * elevatorTrim))
         inputs.aileron = out.axes[.roll] ?? 0
         inputs.rudder = out.axes[.yaw] ?? 0
         if let t = out.axes[.throttle] { inputs.throttle = max(0, min(1, t)) }

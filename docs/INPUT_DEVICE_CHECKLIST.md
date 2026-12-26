@@ -10,10 +10,15 @@ Record the device, OS, and app build for each row. A row passes only if the beha
 - Keep the app in landscape for touch and tilt.
 
 ## Touch (iPhone and iPad)
-- [ ] Drag the left pad: the aircraft rolls and pitches, and the stick springs back when released.
+- [ ] Tilt steering is on in a fresh install: banking the device rolls the same way, and leaning the screen back raises the nose.
+- [ ] The way the device is held when the flight appears is level flight. Calibrate and Restart take a new level hold.
+- [ ] Bank the device steeply, in both landscape directions: the screen does not rotate. Menus rotate again after Close.
+- [ ] Settings, "Reverse tilt pitch" swaps nose up and down. "Tilt to steer" off brings back the stick.
+- [ ] Hold Brake after landing: the aircraft slows. Trim up and Trim down move the readout and the nose, and the trim stays when released.
+- [ ] The buttons fit without overlap on the smallest iPhone and on an iPad.
+- [ ] With tilt off, drag the stick pad: the aircraft rolls and pitches, and the stick springs back when released.
 - [ ] Drag the throttle: it holds its value after release.
 - [ ] Two fingers, one on each control: both respond at once.
-- [ ] Tilt the device with the tilt control enabled: roll and pitch follow, and recalibrate works.
 - [ ] Rotate the device to portrait and back: no stuck axes.
 
 ## Game controllers (one row per family)
@@ -21,6 +26,7 @@ For each: Xbox, PlayStation (DualSense and DualShock), 8BitDo, and any other gen
 - [ ] Both sticks, both triggers, and the dpad map as in the default profile.
 - [ ] Released triggers read zero throttle, not full (touch throttle is not overridden).
 - [ ] Buttons B and X toggle flaps down and up.
+- [ ] The left trigger brakes progressively. The right and left shoulders trim nose up and nose down.
 - [ ] Connect a second pad: it works alongside the first (multi-pad merge).
 - [ ] Disconnect mid-flight: controls stop and the aircraft does not run away.
 - [ ] Reconnect: the same pad resumes without reconfiguring.
