@@ -394,8 +394,8 @@ public struct AircraftSystems: Sendable, Equatable {
             var target = c.steadyRPM * pow(max(0.05, enginePower(e, c) * e.throttleShare), 1.0 / 3)
             if layout.propellerLever { target = min(target, layout.maxRPM * (0.7 + 0.3 * e.propeller)) }
             if e.upToSpeed {
-                // Settled: follow the propeller exactly, except for a short lag when a switch changes the power.
-                e.rpm = abs(target - e.rpm) < 400 ? Self.approach(e.rpm, target, tau: 0.12, dt: dt) : target
+                // Settled: the propeller's mass makes it gain speed quickly and lose it a little more slowly.
+                e.rpm = Self.approach(e.rpm, target, tau: target > e.rpm ? 0.25 : 0.45, dt: dt)
             } else {
                 e.rpm = Self.approach(e.rpm, target, tau: 0.5, dt: dt)
                 if abs(e.rpm - target) < 40 || e.rpm > 600 { e.upToSpeed = true }

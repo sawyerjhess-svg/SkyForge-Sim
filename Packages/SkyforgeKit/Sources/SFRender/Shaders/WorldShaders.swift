@@ -2201,8 +2201,9 @@ public enum WorldShaders {
     // Spinning propeller disc: translucent blur, denser toward the blade tips, painted tip ring, opaque
     // spinner; slight two-blade modulation. Body axes: disc centred at (x, 0, −0.05), radius 0.95 m.
     fragment float4 prop_fragment(WorldVarying in [[stage_in]], constant WorldUniforms& u [[buffer(1)]],
-                                  constant float4& pd [[buffer(2)]]) {
-        // pd: hub y and z, radius, blade count + opacity in the fraction.
+                                  constant float4* disc [[buffer(2)]]) {
+        // pd: hub y and z, radius, blade count + opacity in the fraction. fan: blade angle, share of top speed, 1 = in use.
+        const float4 pd = disc[0], fan = disc[1];
         float2 q = in.local.yz - pd.xy;
         float r = length(q) / pd.z, th = atan2(q.y, q.x);
         // A motion-blurred disc: faint, denser toward the tips, fading out at the rim (no hard edge), with
@@ -2214,6 +2215,17 @@ public enum WorldShaders {
         float tip = smoothstep(0.895, 0.92, r) * (1.0 - smoothstep(0.95, 0.975, r));
         base = mix(base, float3(0.55, 0.45, 0.08), tip);
         alpha = mix(alpha, 0.10 * strobe, tip);
+        if (fan.z > 0.5) {
+            // Smeared blades: at idle two dark arms go round that the eye can follow; with speed they widen, fade and
+            // merge into an even disc.
+            float fast = smoothstep(0.22, 0.95, fan.y);
+            float arm = pow(0.5 + 0.5 * cos(floor(pd.w) * (th - fan.x)), mix(9.0, 0.8, fast));
+            float body = smoothstep(0.10, 0.20, r) * rim;
+            float peak = mix(0.42, 0.12, fast) * mix(1.0, 0.8, r), floorA = mix(0.015, 0.06, fast);
+            alpha = (floorA + (peak - floorA) * arm) * body;
+            base = mix(float3(0.02, 0.02, 0.022), float3(0.55, 0.45, 0.08), tip * 0.6);
+            alpha += tip * 0.03 * arm;
+        }
         alpha *= fract(pd.w);
         // Engine starting or stopped: the blur gives way to two solid blades at the propeller's angle.
         if (u.fogParams.y > 0.0) {

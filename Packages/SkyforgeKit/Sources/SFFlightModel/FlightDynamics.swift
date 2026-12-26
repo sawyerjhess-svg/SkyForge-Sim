@@ -360,7 +360,11 @@ public struct FlightModel: Sendable {
                 // Steering authority fades with ground speed (as with a real nose-wheel steering unit).
                 let gs = (vNED.x * vNED.x + vNED.y * vNED.y).squareRoot()
                 let fade = 1 / (1 + (gs / 25) * (gs / 25))
-                let steer = input.rudder * leg.steerAngleMax * fade
+                // Nor does the pilot ever turn tighter than the wheels allow: full rudder asks for at most 0.2 g
+                // sideways, well short of what would tip the aircraft over its outer wheel.
+                let mainX = config.gear.filter { !$0.steerable }.map(\.position.x).max() ?? 0
+                let tightest = atan(0.2 * ISA.g0 * max(0.5, leg.position.x - mainX) / max(gs * gs, 1))
+                let steer = input.rudder * min(leg.steerAngleMax * fade, tightest)
                 let ch = cos(steer), sh = sin(steer)
                 heading = SIMD3(heading.x * ch - heading.y * sh, heading.x * sh + heading.y * ch, 0)
             }

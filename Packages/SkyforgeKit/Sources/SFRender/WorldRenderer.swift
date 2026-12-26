@@ -1805,21 +1805,22 @@ public final class WorldRenderer {
             for d in propellers {
                 let blur = Float(aircraftPose[.propellerBlur(d.disc.engine)])
                 guard blur > 0.02 else { continue }
-                // Hub y and z, radius, and blade count with the opacity in its fraction.
-                var pd = SIMD4<Float>(Float(d.disc.centre.y), Float(d.disc.centre.z), Float(d.disc.radius), Float(d.disc.blades) + min(blur, 0.99))
+                // Hub y and z, radius, and blade count with the opacity in its fraction; then blade angle and speed.
+                var pd = [SIMD4<Float>(Float(d.disc.centre.y), Float(d.disc.centre.z), Float(d.disc.radius), Float(d.disc.blades) + min(blur, 0.99)),
+                          SIMD4<Float>(Float(aircraftPose[.propellerFan(d.disc.engine)]), Float(aircraftPose[.propellerSpeed(d.disc.engine)]), 1, 0)]
                 enc.setRenderPipelineState(propPipeline)
                 enc.setDepthStencilState(propDepthState)
                 enc.setVertexBuffer(d.buffer, offset: 0, index: 0)
                 enc.setVertexBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
                 enc.setFragmentBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
-                enc.setFragmentBytes(&pd, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+                enc.setFragmentBytes(&pd, length: MemoryLayout<SIMD4<Float>>.stride * 2, index: 2)
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: d.count)
                 enc.setRenderPipelineState(pipeline)
                 enc.setDepthStencilState(depthState)
             }
             if let pdisc = propDisc {
-                var pd = SIMD4<Float>(0, -0.05, 0.95, 2.99)
-                enc.setFragmentBytes(&pd, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+                var pd = [SIMD4<Float>(0, -0.05, 0.95, 2.99), .zero]
+                enc.setFragmentBytes(&pd, length: MemoryLayout<SIMD4<Float>>.stride * 2, index: 2)
                 u.fogParams.y = propellerStillness
                 u.fogParams.z = propellerAngle
                 defer { u.fogParams.y = 0; u.fogParams.z = 0 }

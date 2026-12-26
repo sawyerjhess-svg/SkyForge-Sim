@@ -21,7 +21,7 @@ extension Cessna172 {
         let ext = exterior(), cab = cockpit()
         var m = AircraftModel(id: AircraftConfig.c172s.id, exterior: ext.body, exteriorParts: ext.parts, cabin: cab.body, cabinParts: cab.parts, screens: screens,
                              propellers: [PropellerDisc(engine: 0, centre: propCentre, radius: propRadius, blades: 2)],
-                             eye: eye, lookDown: 17 * .pi / 180, verticalFOVDegrees: 54, landingLight: SIMD3(0.43, -3.19, -1.06))
+                             eye: eye, lookDown: 17 * .pi / 180, verticalFOVDegrees: 56, landingLight: SIMD3(0.43, -3.19, -1.06))
         m.registration = registration
         m.stallReed = true
         return m

@@ -142,7 +142,7 @@ extension QuickFlightSession {
         r.windKt = (w.x * w.x + w.y * w.y).squareRoot() / 0.514444
         r.windFromDeg = atan2(-w.y, -w.x) * 180 / .pi
         if r.windFromDeg < 0 { r.windFromDeg += 360 }
-        r.alerts = systems.cautions + (systems.parkingBrake ? ["Parking brake"] : [])
+        r.alerts = systems.cautions
         return r
     }
 
