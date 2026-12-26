@@ -41,7 +41,7 @@ struct WorldUniforms {
     var runwayA: SIMD4<Float>         // low threshold x, y (region metres), direction x, y
     var runwayB: SIMD4<Float>         // length, width, low-end number, 1 if drawn
     var airportRect: SIMD4<Float>     // airport mask rectangle: centre x, y, half extent (region m), 1 if bound
-    var fogParams: SIMD4<Float>       // x = fog extinction beyond the clear-air haze (1/m, 0 = none), yzw unused
+    var fogParams: SIMD4<Float>       // x = fog extinction beyond the clear-air haze (1/m, 0 = none), y = own propeller stillness, z = its blade angle (propeller draw only)
 }
 
 /// 16-byte vertex matching `TerrainVertex` (position + snorm normal; w = −127 marks bark).
@@ -252,6 +252,12 @@ public final class WorldRenderer {
     public var trafficPoses: [TrafficPose] = []
     /// Nav and strobe lights on the AI traffic, built by the host from `trafficPoses`. Drawn by the night-light pass.
     public var trafficLights: [NightLight] = []
+    /// The player's own lights, built by the host from `aircraftLightPoints`.
+    public var ownLights: [NightLight] = []
+    public private(set) var aircraftLightPoints = AircraftLightPoints()
+    /// The player's propeller while its engine starts or stops: 0 draws the usual blur, 1 the still blades at `propellerAngle` (rad).
+    public var propellerStillness: Float = 0
+    public var propellerAngle: Float = 0
     /// Animation time (s) for water and other moving surfaces.
     public var time: Double = 0
     /// Round 5 ocean: wind (m/s, direction the wind blows toward in radians), quality tier and live wake sources
@@ -962,6 +968,7 @@ public final class WorldRenderer {
         let opaque = (0..<soup.triangleCount).filter { soup.material[$0] != .prop }
         let prop = (0..<soup.triangleCount).filter { soup.material[$0] == .prop }
         aircraft = (try makeBuffer(Self.pack(soup, order: opaque)), opaque.count * 3)
+        aircraftLightPoints = AircraftLightPoints(vertices: soup.positions)
         propDisc = prop.isEmpty ? nil : (try makeBuffer(Self.pack(soup, order: prop)), prop.count * 3)
     }
 
@@ -1125,7 +1132,7 @@ public final class WorldRenderer {
         // Night lights (traffic nav, strobe and beacon sprites): additive over the scene, depth-tested against it.
         // They fade in as the sun drops below about 7 degrees (toSun.z ≈ 0.12 → 0).
         let nightFade = min(1, max(0, (0.12 - lighting.toSun.z) / 0.15))
-        let aircraftLights = trafficLights + airportLights
+        let aircraftLights = ownLights + trafficLights + airportLights
         // City lights fill what the aircraft and runway lights leave of the pass budget (nearest cells first).
         let cityLights = nightFade > 0
             ? cityLightField?.lights(camera: SIMD2(Float(c.position.x), Float(c.position.y)), tier: .high,
@@ -1694,6 +1701,9 @@ public final class WorldRenderer {
             }
             if let pdisc = propDisc {
                 u.cameraPos.w = 0
+                u.fogParams.y = propellerStillness
+                u.fogParams.z = propellerAngle
+                defer { u.fogParams.y = 0; u.fogParams.z = 0 }
                 enc.setRenderPipelineState(propPipeline)
                 enc.setDepthStencilState(propDepthState)
                 enc.setVertexBuffer(pdisc.buffer, offset: 0, index: 0)
