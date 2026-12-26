@@ -22,12 +22,31 @@ public struct TouchLayout: Codable, Sendable, Equatable {
     public var stickSensitivity: Double = 1
     /// Response curve on the stick, 0 (linear) … 1 (cubic).
     public var stickExpo: Double = 0.3
-    /// Device tilt also drives roll and pitch. Hold the device at its neutral attitude and tap Level.
-    public var tiltEnabled: Bool = false
+    /// Tilting the device steers roll and pitch, and the on-screen stick is hidden. False brings the stick back.
+    public var tiltEnabled: Bool = true
+    /// Swaps nose up and nose down for tilt steering.
+    public var tiltReversePitch: Bool = false
     public var showRudder: Bool = true
     public var showFlapButtons: Bool = true
 
     public init() {}
+
+    /// Settings missing from an older file keep their defaults.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = TouchLayout()
+        schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+        stickSide = try c.decodeIfPresent(TouchSide.self, forKey: .stickSide) ?? d.stickSide
+        scale = try c.decodeIfPresent(Double.self, forKey: .scale) ?? d.scale
+        opacity = try c.decodeIfPresent(Double.self, forKey: .opacity) ?? d.opacity
+        stickSpringReturn = try c.decodeIfPresent(Bool.self, forKey: .stickSpringReturn) ?? d.stickSpringReturn
+        stickSensitivity = try c.decodeIfPresent(Double.self, forKey: .stickSensitivity) ?? d.stickSensitivity
+        stickExpo = try c.decodeIfPresent(Double.self, forKey: .stickExpo) ?? d.stickExpo
+        tiltEnabled = try c.decodeIfPresent(Bool.self, forKey: .tiltEnabled) ?? d.tiltEnabled
+        tiltReversePitch = try c.decodeIfPresent(Bool.self, forKey: .tiltReversePitch) ?? d.tiltReversePitch
+        showRudder = try c.decodeIfPresent(Bool.self, forKey: .showRudder) ?? d.showRudder
+        showFlapButtons = try c.decodeIfPresent(Bool.self, forKey: .showFlapButtons) ?? d.showFlapButtons
+    }
 
     /// Every value pulled into its allowed range, so a hand-edited file cannot break the controls.
     public var clamped: TouchLayout {

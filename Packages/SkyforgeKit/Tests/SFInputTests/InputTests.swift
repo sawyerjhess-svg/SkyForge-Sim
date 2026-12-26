@@ -137,6 +137,54 @@ import Foundation
         #expect(small.roll == 0 && small.pitch == 0)
     }
 
+    /// Gravity for a device held in `o`, leaned back by `back` degrees and banked right by `bank` degrees.
+    private func gravity(_ o: TiltMapper.Orientation, back: Double, bank: Double = 0) -> (x: Double, y: Double, z: Double) {
+        let b = back * .pi / 180, r = bank * .pi / 180
+        let right = sin(r), up = -cos(r) * cos(b), z = -cos(r) * sin(b)
+        switch o {
+        case .portrait: return (right, up, z)
+        case .portraitUpsideDown: return (-right, -up, z)
+        case .landscapeLeft: return (up, -right, z)
+        case .landscapeRight: return (-up, right, z)
+        }
+    }
+
+    @Test(arguments: [TiltMapper.Orientation.portrait, .portraitUpsideDown, .landscapeLeft, .landscapeRight])
+    func tiltSteersTheSameWayHoweverTheDeviceIsHeld(_ o: TiltMapper.Orientation) {
+        var t = TiltSteering()
+        func poll(back: Double, bank: Double = 0) -> (roll: Double, pitch: Double) {
+            let a = t.poll(gravity: gravity(o, back: back, bank: bank), orientation: o).analog
+            return (a[TiltMapper.rollControl] ?? .nan, a[TiltMapper.pitchControl] ?? .nan)
+        }
+        #expect(poll(back: 50) == (0, 0))          // the first hold is level flight
+        #expect(poll(back: 50, bank: 20).roll > 0.4)
+        #expect(poll(back: 50, bank: -20).roll < -0.4)
+        #expect(poll(back: 65).pitch > 0.4)
+        #expect(poll(back: 35).pitch < -0.4)
+        t.recentre()
+        #expect(poll(back: 65) == (0, 0))          // a new hold after recentring
+        #expect(poll(back: 50).pitch < -0.4)
+    }
+
+    @Test func tiltPitchCanBeReversedAndNeedsASensor() {
+        var mapper = TiltMapper()
+        mapper.reversePitch = true
+        var t = TiltSteering(mapper: mapper)
+        #expect(t.poll(gravity: nil, orientation: .landscapeLeft).analog.isEmpty)
+        #expect(t.poll(gravity: (.nan, 0, 0), orientation: .landscapeLeft).analog.isEmpty)
+        _ = t.poll(gravity: gravity(.landscapeLeft, back: 50), orientation: .landscapeLeft)
+        let back = t.poll(gravity: gravity(.landscapeLeft, back: 65), orientation: .landscapeLeft)
+        #expect((back.analog[TiltMapper.pitchControl] ?? 0) < -0.4)
+    }
+
+    @Test func trimReadoutNamesTheDirection() {
+        #expect(TrimReadout.text(0) == "Neutral")
+        #expect(TrimReadout.text(0.004) == "Neutral")
+        #expect(TrimReadout.text(0.12) == "Up 12%")
+        #expect(TrimReadout.text(-2) == "Down 100%")
+        #expect(TrimReadout.text(.nan) == "Neutral")
+    }
+
     @Test func captureBindsANewKeyAndReportsConflicts() {
         var cap = BindingCapture(target: .action(.gearToggle), existing: BindingProfile.defaults.bindings)
         #expect(cap.feed(.init(pressed: ["key.f"]), dt: 0.016) == .waiting)          // held at start: ignored

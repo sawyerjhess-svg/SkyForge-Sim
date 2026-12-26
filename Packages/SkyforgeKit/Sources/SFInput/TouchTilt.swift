@@ -52,6 +52,11 @@ public enum TouchControls {
     /// Touch buttons are actions, so they can be rebound like any other control.
     public static let flapsDown = "touch.button.flapsDown"
     public static let flapsUp = "touch.button.flapsUp"
+    /// Held for full braking.
+    public static let brake = "touch.button.brake"
+    /// Held to run the elevator trim. Up is nose up.
+    public static let trimUp = "touch.button.trimUp"
+    public static let trimDown = "touch.button.trimDown"
 
     public static func deviceState(stick: TouchStick, throttle: TouchThrottle, rudder: Double = 0) -> InputMapper.DeviceState {
         InputMapper.DeviceState(analog: [stickX: stick.x, stickY: stick.y, Self.throttle: throttle.value, Self.rudder: rudder])
@@ -63,13 +68,16 @@ public enum TouchControls {
 /// Maps the gravity vector measured in the device frame (CoreMotion convention: x right, y up
 /// the screen in portrait, z out of the screen; units of g) to roll/pitch analog values.
 public struct TiltMapper: Sendable, Equatable {
-    public enum Orientation: String, Sendable, Codable { case portrait, landscapeLeft, landscapeRight }
+    /// How the device is held (UIDeviceOrientation names: landscapeLeft has the home indicator on the right).
+    public enum Orientation: String, Sendable, Codable { case portrait, portraitUpsideDown, landscapeLeft, landscapeRight }
 
     public var orientation: Orientation = .landscapeLeft
     /// Tilt (degrees) giving full deflection.
     public var maxRollDeg = 35.0
     public var maxPitchDeg = 25.0
     public var deadZoneDeg = 2.0
+    /// Swaps nose up and nose down.
+    public var reversePitch = false
     /// Neutral attitude captured by `calibrate` (degrees).
     public private(set) var neutralRoll = 0.0
     public private(set) var neutralPitch = 0.0
@@ -77,12 +85,13 @@ public struct TiltMapper: Sendable, Equatable {
     public init(orientation: Orientation = .landscapeLeft) { self.orientation = orientation }
 
     /// Device tilt angles in the screen frame as the player holds it: roll + = right side down,
-    /// pitch + = top edge tipped toward the player.
+    /// pitch + = screen leaned back, top edge away from the player (0 upright, 90 lying face up).
     public func angles(gravity g: (x: Double, y: Double, z: Double)) -> (roll: Double, pitch: Double) {
         // Rotate the device frame into the "held" screen frame.
         let sx: Double, sy: Double
         switch orientation {
         case .portrait: sx = g.x; sy = g.y
+        case .portraitUpsideDown: sx = -g.x; sy = -g.y
         case .landscapeLeft: sx = -g.y; sy = g.x       // home indicator on the right
         case .landscapeRight: sx = g.y; sy = -g.x
         }
@@ -96,7 +105,8 @@ public struct TiltMapper: Sendable, Equatable {
         neutralRoll = a.roll; neutralPitch = a.pitch
     }
 
-    /// Analog values in [-1, 1]: roll + = right, pitch + = nose up (top edge toward the player).
+    /// Analog values in [-1, 1]: roll + = right, pitch + = nose up (screen leaned back from neutral,
+    /// or leaned forward when `reversePitch` is set).
     public func axes(gravity g: (x: Double, y: Double, z: Double)) -> (roll: Double, pitch: Double) {
         let a = angles(gravity: g)
         func shape(_ d: Double, _ maxDeg: Double) -> Double {
@@ -106,7 +116,7 @@ public struct TiltMapper: Sendable, Equatable {
         }
         var dp = a.pitch - neutralPitch
         if dp > 180 { dp -= 360 }; if dp < -180 { dp += 360 }
-        return (shape(a.roll - neutralRoll, maxRollDeg), shape(dp, maxPitchDeg))
+        return (shape(a.roll - neutralRoll, maxRollDeg), shape(reversePitch ? -dp : dp, maxPitchDeg))
     }
 
     public static let rollControl = "tilt.roll"
@@ -115,6 +125,29 @@ public struct TiltMapper: Sendable, Equatable {
     public func deviceState(gravity g: (x: Double, y: Double, z: Double)) -> InputMapper.DeviceState {
         let a = axes(gravity: g)
         return InputMapper.DeviceState(analog: [Self.rollControl: a.roll, Self.pitchControl: a.pitch])
+    }
+}
+
+/// Tilt steering for one flight. The way the player holds the device at the first reading, and again after
+/// `recentre()`, becomes level flight, so nobody has to hold the device upright to fly straight.
+public struct TiltSteering: Sendable, Equatable {
+    public var mapper: TiltMapper
+    private var needsNeutral = true
+
+    public init(mapper: TiltMapper = TiltMapper()) { self.mapper = mapper }
+
+    /// Takes the next reading as the new neutral hold.
+    public mutating func recentre() { needsNeutral = true }
+
+    /// One frame. Without a sensor reading there is no tilt input.
+    public mutating func poll(gravity g: (x: Double, y: Double, z: Double)?, orientation: TiltMapper.Orientation) -> InputMapper.DeviceState {
+        guard let g, g.x.isFinite, g.y.isFinite, g.z.isFinite else { return InputMapper.DeviceState() }
+        mapper.orientation = orientation
+        if needsNeutral {
+            mapper.calibrate(gravity: g)
+            needsNeutral = false
+        }
+        return mapper.deviceState(gravity: g)
     }
 }
 
@@ -134,6 +167,9 @@ extension BindingProfile {
             var a = AxisSettings(); a.innerDeadZone = 0; a.smoothing = 0.08; return a }()),
         Binding(device: .touch, control: TouchControls.flapsDown, target: .action(.flapsDown)),
         Binding(device: .touch, control: TouchControls.flapsUp, target: .action(.flapsUp)),
+        Binding(device: .touch, control: TouchControls.brake, target: .axis(.brakes)),
+        Binding(device: .touch, control: TouchControls.trimUp, target: .action(.trimUp)),
+        Binding(device: .touch, control: TouchControls.trimDown, target: .action(.trimDown)),
     ])
 }
 
@@ -212,5 +248,16 @@ public struct BindingCapture: Sendable {
 
     private func finish(_ b: Binding) -> Outcome {
         .captured(b, conflicts: existing.filter { $0.triggerKey == b.triggerKey && $0.target != b.target })
+    }
+}
+
+/// The trim position as the player reads it.
+public enum TrimReadout {
+    /// "Neutral", "Up 12%" or "Down 12%" (nose up, nose down).
+    public static func text(_ trim: Double) -> String {
+        guard trim.isFinite else { return "Neutral" }
+        let percent = Int((min(1, max(-1, trim)) * 100).rounded())
+        if percent == 0 { return "Neutral" }
+        return percent > 0 ? "Up \(percent)%" : "Down \(-percent)%"
     }
 }

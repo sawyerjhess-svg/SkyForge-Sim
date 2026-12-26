@@ -3,15 +3,18 @@
 // permission prompt (unlike motion-activity data), so no usage string is required.
 #if canImport(CoreMotion) && os(iOS)
 import CoreMotion
+import UIKit
 import SFInput
 
 @MainActor
 public final class MotionTiltInput {
     private let manager = CMMotionManager()
-    public var mapper: TiltMapper
+    private var steering: TiltSteering
 
-    public init(orientation: TiltMapper.Orientation = .landscapeLeft) {
-        mapper = TiltMapper(orientation: orientation)
+    public init(reversePitch: Bool = false) {
+        var mapper = TiltMapper()
+        mapper.reversePitch = reversePitch
+        steering = TiltSteering(mapper: mapper)
     }
 
     public var isAvailable: Bool { manager.isDeviceMotionAvailable }
@@ -29,12 +32,24 @@ public final class MotionTiltInput {
         return (x: g.x, y: g.y, z: g.z)
     }
 
-    /// Sets the current hold as neutral.
-    public func calibrate() { if let g = gravity { mapper.calibrate(gravity: g) } }
+    /// Makes the current hold level flight, at the next sensor reading.
+    public func recentre() { steering.recentre() }
 
     public func poll() -> InputMapper.DeviceState {
-        guard let g = gravity else { return InputMapper.DeviceState() }
-        return mapper.deviceState(gravity: g)
+        steering.poll(gravity: gravity, orientation: Self.heldOrientation)
+    }
+
+    /// How the screen is turned right now. UIKit names interface landscapes the opposite way round from the
+    /// device orientations that TiltMapper uses: interface landscapeRight has the home indicator on the right.
+    private static var heldOrientation: TiltMapper.Orientation {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        switch scene?.effectiveGeometry.interfaceOrientation {
+        case .portrait: return .portrait
+        case .portraitUpsideDown: return .portraitUpsideDown
+        case .landscapeLeft: return .landscapeRight
+        default: return .landscapeLeft
+        }
     }
 }
 #endif

@@ -166,6 +166,12 @@ public struct BindingProfile: Codable, Sendable, Equatable {
         // Triggers rest at -1; unipolar maps that rest to 0 so a released trigger never overrides other throttle sources.
         Binding(device: .gamepad, control: "gamepad.rightTrigger", target: .axis(.throttle), axis: {
             var a = AxisSettings(); a.innerDeadZone = 0.02; a.unipolar = true; return a }()),
+        // The left trigger is a progressive brake: released is 0, fully pressed is full braking.
+        Binding(device: .gamepad, control: "gamepad.leftTrigger", target: .axis(.brakes), axis: {
+            var a = AxisSettings(); a.innerDeadZone = 0.02; a.unipolar = true; return a }()),
+        // Trim is on the shoulders, not the d-pad: micro gamepads fly with the d-pad.
+        Binding(device: .gamepad, control: "gamepad.rightShoulder", target: .action(.trimUp)),
+        Binding(device: .gamepad, control: "gamepad.leftShoulder", target: .action(.trimDown)),
         Binding(device: .gamepad, control: "gamepad.buttonB", target: .action(.flapsDown)),
         Binding(device: .gamepad, control: "gamepad.buttonX", target: .action(.flapsUp)),
     ])

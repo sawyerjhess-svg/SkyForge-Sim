@@ -85,13 +85,13 @@ public enum TutorialLesson: String, CaseIterable, Sendable, Identifiable {
     public var prompt: String {
         switch self {
         case .controls:
-            "Touch: drag the yoke to steer, slide the throttle to add power. Keyboard: W and S move the nose down and up, A and D roll, Q and E yaw, F lowers flaps. Tap Got it when you are ready."
+            "Phone or tablet: tilt the device to steer, slide the throttle to add power, hold Brake to stop. Keyboard: W and S move the nose down and up, A and D roll, Q and E yaw, F lowers flaps, B brakes. Tap Got it when you are ready."
         case .instruments:
             "Airspeed is on the left, altitude on the right, heading along the bottom. Tap Got it once you have found all three."
         case .throttle:
             "Add power slowly. Watch the airspeed build while you roll on the runway."
         case .taxi:
-            "Steer along the taxiway with the yoke. Keep the speed at a walking pace and turn at least 20 degrees."
+            "Steer along the taxiway with the rudder bar, or Q and E on a keyboard. Keep the speed at a walking pace and turn at least 20 degrees."
         case .takeoff:
             "Line up on the centre of the runway, push the throttle to nearly full, and ease the nose up when the speed is near 60 knots."
         case .climb:
@@ -99,11 +99,11 @@ public enum TutorialLesson: String, CaseIterable, Sendable, Identifiable {
         case .turn:
             "Roll into a turn of about 30 degrees, then roll wings level."
         case .trim:
-            "Hold 90 knots and fly level for a few seconds. Trim lets the plane hold its attitude so you can take your hands off the controls."
+            "Fly level at 90 knots. If you have to keep holding the nose up or down, tap Trim up or Trim down (] or [ on a keyboard) until the plane holds level by itself."
         case .pattern:
             "Turn to face the runway's reverse direction and fly the downwind leg about 1,000 feet up."
         case .approach:
-            "Pull the throttle back, press F to lower flaps halfway, and descend at 65 to 80 knots."
+            "Pull the throttle back, lower the flaps halfway (Flaps down, or F on a keyboard), and descend at 65 to 80 knots."
         case .landing:
             "Flare just above the runway, hold the nose up, and let the main wheels touch first."
         }
@@ -115,14 +115,14 @@ public enum TutorialLesson: String, CaseIterable, Sendable, Identifiable {
         case .controls: ["Nothing to fly yet. Tap Got it to continue."]
         case .instruments: ["Look at the three gauges on the panel, then tap Got it."]
         case .throttle: ["Slide the throttle up a little at a time.", "Airspeed should climb past 15 knots on the runway."]
-        case .taxi: ["Turn the yoke gently left or right.", "Slow down if the runway seems to blur past."]
-        case .takeoff: ["Full power, keep the wings level with small yoke moves.", "Ease back on the yoke near 60 knots."]
+        case .taxi: ["Slide the rudder bar gently left or right.", "Slow down if the runway seems to blur past."]
+        case .takeoff: ["Full power, keep the wings level with small movements.", "Ease the nose up near 60 knots."]
         case .climb: ["Nose up a little, not too much.", "Watch the vertical speed. It should read above 300."]
-        case .turn: ["Roll in one direction with the yoke, then roll back.", "A standard rate turn is about 3 degrees a second."]
-        case .trim: ["Make small pitch corrections, then let go.", "Keep the speed between 80 and 100 knots."]
+        case .turn: ["Roll in one direction, then roll back.", "A standard rate turn is about 3 degrees a second."]
+        case .trim: ["Trim a little at a time, then ease off and see if the nose stays put.", "Keep the speed between 80 and 100 knots."]
         case .pattern: ["Turn about 180 degrees from the runway heading.", "Stay at roughly 1,000 feet above the runway."]
-        case .approach: ["Reduce power, then press F to add flaps.", "Aim for a descent of a few hundred feet per minute."]
-        case .landing: ["Hold the nose slightly up as you cross the threshold.", "Keep the wings level until the wheels touch."]
+        case .approach: ["Reduce power, then lower the flaps one step.", "Aim for a descent of a few hundred feet per minute."]
+        case .landing: ["Hold the nose slightly up as you cross the threshold.", "Keep the wings level until the wheels touch, then hold Brake (B on a keyboard) to slow down."]
         }
     }
 
