@@ -15,13 +15,24 @@ public enum AudioEvent: Sendable, Equatable {
     case flapMotor
     /// Thunder clap; `distance` in metres sets the delay already applied and the low-pass.
     case thunder(distance: Double)
+    /// A switch, lever or knob moved.
+    case control(ControlSound)
+    /// The gear reaching its locks, and the autopilot disconnect tone.
+    case gearLock, autopilotDisconnect
 }
 
 /// Continuous controls for the synth, refreshed every frame (all gains 0…1, frequencies in Hz).
 public struct AudioParameters: Sendable, Equatable {
-    public var engineRPM: Double = 0
-    public var engineLoad: Double = 0          // 0…1, brightens and loudens the exhaust note
-    public var engineGain: Double = 0
+    /// Two engines at most are voiced; engine 0 is the right-most.
+    public var engine = EngineSound()
+    public var secondEngine: EngineSound?
+    public var systems = SystemSounds()
+    public var stallHornKind = StallHornKind.electric
+    /// 0 … 1, how deep into the stall warning (the reed horn rises with it).
+    public var stallDepth: Double = 0
+    public var engineRPM: Double { get { engine.rpm } set { engine.rpm = newValue } }
+    public var engineLoad: Double { get { engine.load } set { engine.load = newValue } }     // 0…1, brightens and loudens the exhaust note
+    public var engineGain: Double { get { engine.gain } set { engine.gain = newValue } }
     /// Engine cylinder firing frequency (4-cylinder, 4-stroke: 2 firings per revolution).
     public var firingHz: Double { profile.firingHz(engineRPM) }
     /// Propeller blade-pass frequency (two blades).
@@ -41,7 +52,8 @@ public struct AudioParameters: Sendable, Equatable {
     public var sanitized: AudioParameters {
         func f(_ x: Double, _ hi: Double) -> Double { x.isFinite ? min(max(x, 0), hi) : 0 }
         var p = self
-        p.engineRPM = f(engineRPM, 20_000); p.engineLoad = f(engineLoad, 1); p.engineGain = f(engineGain, 1)
+        p.engine = engine.sanitized; p.secondEngine = secondEngine?.sanitized; p.systems = systems.sanitized
+        p.stallDepth = f(stallDepth, 1)
         p.windGain = f(windGain, 1); p.turbulence = f(turbulence, 1); p.rainGain = f(rainGain, 1)
         p.rumbleGain = f(rumbleGain, 1); p.cabinOpenness = f(cabinOpenness, 1)
         return p
@@ -85,7 +97,8 @@ public struct AudioModel: Sendable {
     /// `time` is the simulation clock (used for gusts and thunder scheduling). `engineStart` is the engine's speed as a
     /// share of idle while it starts, stops or stands still (0 = silent); nil while it runs.
     public mutating func update(dt: Double, time: Double, state s: AircraftState, outputs o: FlightOutputs,
-                                inputs c: ControlInputs, weather w: WeatherEffects, engineStart: Double? = nil, eventSeed: UInt64 = 1) -> [AudioEvent] {
+                                inputs c: ControlInputs, weather w: WeatherEffects, engineStart: Double? = nil, eventSeed: UInt64 = 1,
+                                aircraft: AircraftSoundState? = nil) -> [AudioEvent] {
         var events: [AudioEvent] = []
         // Non-finite inputs (NaN throttle, inf dt...) must never reach the filters: NaN would persist forever.
         let dt = dt.isFinite ? min(max(dt, 0), 0.25) : 0
@@ -106,12 +119,23 @@ public struct AudioModel: Sendable {
         params.profile = EngineProfile.forAircraft(config)
         params.engineLoad = throttle
         params.engineGain = 0.55 + 0.35 * params.engineLoad
-        if let start = engineStart {
+        params.engine.firing = 1; params.engine.starter = 0; params.engine.roughness = 0
+        params.secondEngine = nil
+        params.systems = SystemSounds()
+        params.stallHornKind = aircraft?.stallHorn ?? .electric
+        if aircraft == nil, let start = engineStart {
             let share = start.isFinite ? min(max(start, 0), 1) : 0
             rpm = Self.idleRPM * share
             params.engineRPM = rpm
             params.engineLoad = 0
             params.engineGain = 0.55 * share.squareRoot()
+        }
+        if let a = aircraft, let first = a.engines.first {
+            // Working systems know each engine's speed; more than two are voiced as the first pair.
+            params.engine = first
+            rpm = first.rpm.isFinite ? first.rpm : rpm
+            if a.engines.count > 1 { params.secondEngine = a.engines[1] }
+            params.systems = a.systems
         }
 
         // Wind: relative airflow plus ambient wind and gusts when parked or slow.
@@ -133,7 +157,12 @@ public struct AudioModel: Sendable {
         params.rumbleGain = o.weightOnWheels ? min(1, ground / 40) : 0
 
         // Stall horn from 92 % of the stall angle of attack in flight.
+        params.stallDepth = min(1, max(0, (alpha / max(config.stallAlpha, 0.01) - 0.8) / 0.25))
         params.stallHorn = !o.weightOnWheels && (alpha > config.stallAlpha * 0.92 || o.stalled)
+
+        // Brake scrub while braking on the roll.
+        let brake = c.brakes.isFinite ? min(max(c.brakes, 0), 1) : 0
+        params.systems.brakes = o.weightOnWheels ? brake * min(1, ground / 8) : 0
 
         // Touchdown: rising edge of weight-on-wheels, using the previous frame's sink rate.
         if o.weightOnWheels && !wasOnGround && time - lastTouchdownTime > 0.5 {   // cooldown: gear chatter
@@ -145,7 +174,7 @@ public struct AudioModel: Sendable {
 
         // Flap motor.
         let moving = abs(flaps - lastFlaps) > 0.0005
-        if moving && !flapsWereMoving { events.append(.flapMotor) }
+        if moving && !flapsWereMoving && aircraft == nil { events.append(.flapMotor) }
         flapsWereMoving = moving
         lastFlaps = flaps
 

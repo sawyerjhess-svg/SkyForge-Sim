@@ -93,6 +93,10 @@ public struct AircraftConfig: Sendable, Codable, Equatable {
     public var retractableGear: Bool = false
     /// Flap lever positions as fractions of full travel, up first.
     public var flapDetents: [Double] = [0, 0.5, 1]
+    /// Down travel as a fraction of up travel, for the drawn surfaces (1 = symmetric; `aileronMax` and
+    /// `elevatorMax` are the up travel). The aerodynamics use one linear range.
+    public var aileronDownRatio: Double = 1
+    public var elevatorDownRatio: Double = 1
 
     public var aspectRatio: Double { wingSpan * wingSpan / wingArea }
 

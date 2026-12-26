@@ -28,13 +28,14 @@ public enum ControlSurfaces {
         let rudder = clamp(inputs.rudder, -1, 1) * config.rudderMax
         let flap = clamp(inputs.flaps, 0, 1) * config.flapMax
         return ControlSurfaceAngles(
-            // Right roll (+1): the right aileron goes up and the left one goes down.
-            leftAileron: aileron,
-            rightAileron: -aileron,
+            // Right roll (+1): the right aileron goes up and the left one goes down. The upgoing aileron
+            // travels further on aircraft with differential ailerons, which offsets adverse yaw.
+            leftAileron: aileron > 0 ? aileron * config.aileronDownRatio : aileron,
+            rightAileron: aileron < 0 ? -aileron * config.aileronDownRatio : -aileron,
             // Stick back (+1) raises the nose, which takes the elevator's trailing edge up.
-            elevator: -elevator,
-            // Right yaw (+1): the rudder's trailing edge goes left.
-            rudder: -rudder,
+            elevator: elevator < 0 ? -elevator * config.elevatorDownRatio : -elevator,
+            // Right yaw (+1): the rudder's trailing edge goes right, which swings the tail left and the nose right.
+            rudder: rudder,
             flap: flap)
     }
 

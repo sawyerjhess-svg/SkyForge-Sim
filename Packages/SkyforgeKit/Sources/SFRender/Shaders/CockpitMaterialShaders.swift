@@ -314,7 +314,7 @@ public enum CockpitMaterialShaders {
         float3 t = ck_ortho(n, flatT, ck_bodyToWorld(u, float3(0.0, 0.0, 1.0)));
         if (dot(t, tTube) < 0.0) tTube = -tTube;                 // eigenvector sign is arbitrary; mix(t, -t) would be 0
         t = ck_ortho(n, mix(t, tTube, conf), t);
-        bool ring = onRing > 0.5 && abs(dot(n, ck_bodyToWorld(u, float3(-cos(CK_PANEL_TILT), 0.0, -sin(CK_PANEL_TILT))))) > 0.9;
+        bool ring = u.quality.y < 1.5 && onRing > 0.5 && abs(dot(n, ck_bodyToWorld(u, float3(-cos(CK_PANEL_TILT), 0.0, -sin(CK_PANEL_TILT))))) > 0.9;
         if (ring) t = ck_ortho(n, tRing, t);
         // Grooves, in object space so the pattern does not swim with the camera: circular on rings (across =
         // radius, along = angle × a reference radius), otherwise across/along the tangent.
@@ -367,20 +367,21 @@ public enum CockpitMaterialShaders {
                                           constant float4& gp [[buffer(2)]],
                                           depth2d_array<float> sm [[texture(2)]]) {
         float fp = length(fwidth(in.local));                  // derivatives before any discard (uniform flow)
-        if (in.material != 10.0) discard_fragment();
+        bool pane = in.material == 17.0;                      // a detailed aircraft's window panes are all glass
+        if (in.material != 10.0 && !pane) discard_fragment();
         float dist = length(in.rel);
         float3 dir = in.rel / max(dist, 1e-3);
         float3 n = normalize(in.normal);
         if (dot(n, dir) <= 0.0) discard_fragment();            // outer faces are the main pass's
-        Skin sk = fuselageSkin(in.local, fp);
-        if (sk.glass < 0.01) discard_fragment();
+        float glassCover = pane ? 1.0 : fuselageSkin(in.local, fp).glass;
+        if (glassCover < 0.01) discard_fragment();
         n = -n;                                                // face the eye, the glass seen from inside
         float3 v = -dir;
         float3 toSun = u.sunDir.xyz;
         // Sun on the glass from outside: the airframe's roof and the cascades decide.
         float vis = toSun.z > -0.05 ? shadowVisibility(u, sm, in.rel, -n, dist, max(0.0f, dot(-n, toSun))) : 0.0;
         float3 sunRad = u.sunColour.rgb * vis;
-        float3 ambient = (u.ambientSky.rgb * 0.75 + u.ambientGround.rgb * 0.9 + u.sunColour.rgb * 0.035) * max(u.quality.y, 1.0f);
+        float3 ambient = (u.ambientSky.rgb * 0.75 + u.ambientGround.rgb * 0.9 + u.sunColour.rgb * 0.035) * 1.0;
         float3 r1 = reflect(dir, n);                           // cabin side
         // Ghost: the same reflection leaves the second surface one plate thickness (×2) further along the glass.
         float nv = max(dot(n, v), 0.05f);
@@ -401,7 +402,24 @@ public enum CockpitMaterialShaders {
             g.alpha = saturate(g.alpha + drops.x * 0.22);
             g.rgb += drops.x * 0.05 * u.ambientSky.rgb;
         }
-        return float4(g.rgb * u.sunColour.w * sk.glass, g.alpha * sk.glass);
+        return float4(g.rgb * u.sunColour.w * glassCover, g.alpha * glassCover);
+    }
+
+    /// Windows of a detailed aircraft seen from outside: the sky mirrored on tinted, see-through acrylic, premultiplied.
+    /// The far pane's inner face is drawn too, without its reflection.
+    fragment float4 window_glass_fragment(WorldVarying in [[stage_in]], constant WorldUniforms& u [[buffer(1)]],
+                                          depth2d_array<float> sm [[texture(2)]]) {
+        float dist = length(in.rel);
+        float3 dir = in.rel / max(dist, 1e-3);
+        float3 n = normalize(in.normal);
+        bool outer = dot(n, dir) < 0.0;
+        if (!outer) return float4(0.0, 0.0, 0.0, 0.10);
+        float3 v = -dir, toSun = u.sunDir.xyz;
+        float nv = max(dot(n, v), 0.02f);
+        float F = 0.045 + 0.955 * pow(1.0 - nv, 5.0);
+        float vis = toSun.z > -0.05 ? shadowVisibility(u, sm, in.rel, n, dist, max(0.0f, dot(n, toSun))) : 0.0;
+        float3 col = skyEnv(u, reflect(dir, n)) * F + u.sunColour.rgb * ggxLobe(n, v, toSun, 0.06, 0.045) * vis;
+        return float4(col * u.sunColour.w, saturate(F + 0.16));
     }
     """
 }
