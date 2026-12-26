@@ -7,7 +7,7 @@ import SFInstruments
 import SFPreview
 
 extension Cessna172 {
-    static let eye = V(0.15, -0.285, -0.70)
+    static let eye = V(0.085, -0.275, -0.70)
     static let panelX = 0.640, floorZ = 0.335
     static let trim = C(0.060, 0.060, 0.063), panelGrey = C(0.185, 0.185, 0.182), liner = C(0.50, 0.48, 0.44), doorTrim = C(0.235, 0.215, 0.190)
     static let leather = C(0.150, 0.120, 0.095), leatherDark = C(0.060, 0.052, 0.046), carpet = C(0.052, 0.054, 0.060), ink = C(0.80, 0.80, 0.78)
@@ -55,13 +55,13 @@ extension Cessna172 {
     // MARK: Shell
 
     private static func shellAndTrim(_ k: inout MeshKit) {
-        var skin = shell(inset: 0.026, from: 1.05, to: -1.78, step: 0.055, count: 80, flipped: true)
-        skin = skin.refined(maxEdge: 0.022) { nearOpening($0) && min(abs(windscreen($0)), min(abs(sideWindows($0, V(0, 1, 0))), abs(backWindow($0)))) < 0.05 }
+        var skin = shell(inset: 0.026, from: 1.05, to: -1.78, step: 0.05, count: 120, flipped: true)
+        skin = skin.refined(maxEdge: 0.016) { nearOpening($0) && min(abs(windscreen($0)), min(abs(sideWindows($0, V(0, 1, 0))), abs(backWindow($0)))) < 0.03 }
         let cut = skin.split(openings)
         // Headliner above the sill, trimmed door panels below, a dark band at the sill.
         var inner = cut.outside.painted(liner, .cabin)
-        inner = inner.painting(doorTrim) { p, _ in -0.405 - p.z }
-        inner = inner.painting(trim) { p, _ in max(-0.418 - p.z, p.z + 0.398) }
+        inner = inner.painting(trim) { p, _ in -0.432 - p.z }
+        inner = inner.painting(doorTrim) { p, _ in -0.398 - p.z }
         inner = inner.painting(trim) { p, _ in 0.62 - p.x }
         inner = inner.seam(gap, width: 0.004) { p, _ in p.x < 0.62 && abs(p.y) > 0.2 ? doorEdge(p) : 1 }
         k.add(inner)
@@ -96,7 +96,7 @@ extension Cessna172 {
             k.sweep([at(-0.13, -0.30, 0.004), at(-0.13, -0.30, 0.024), at(-0.10, -0.298, 0.030), at(-0.02, -0.290, 0.028)], sides: 12, flatten: 0.6, up: V(0, 0, 1)) { _ in 0.008 }
             // Front post trim, assist strap, fresh-air vent at the wing root.
             k.use(black, .cabin)
-            k.sweep([V(0.20, s * 0.455, -0.935), V(0.15, s * 0.440, -0.900), V(0.02, s * 0.440, -0.900), V(-0.03, s * 0.455, -0.935)], sides: 12, flatten: 0.35, up: V(0, 0, 1)) { _ in 0.013 }
+            k.sweep(smooth([V(0.20, s * 0.485, -0.935), V(0.15, s * 0.470, -0.900), V(0.02, s * 0.470, -0.900), V(-0.03, s * 0.485, -0.935)], 8), sides: 12, flatten: 0.35, up: V(0, 0, 1)) { _ in 0.013 }
             k.use(black, .cabin)
             k.lathe(V(0.385, s * 0.415, -0.915), V(-0.55, -s * 0.25, 0.8), [P2(0, 0.034), P2(0.018, 0.033), P2(0.022, 0.028), P2(0.022, 0.0)], sides: 28)
             k.use(steel, .metal)
@@ -153,8 +153,8 @@ extension Cessna172 {
 
     private static func panel(_ k: inout MeshKit, _ parts: inout [MovingPart]) {
         // Face with an arched top that follows the cowl.
-        let left = -0.525, right = 0.525
-        func top(_ y: Double) -> Double { -0.552 + 0.045 * pow(abs(y) / 0.525, 3) }
+        let left = -0.555, right = 0.555
+        func top(_ y: Double) -> Double { -0.552 + 0.045 * pow(abs(y) / 0.555, 3) }
         k.use(panelGrey, .cabin, 0.6)
         let n = 36
         for i in 0..<n {
@@ -172,10 +172,10 @@ extension Cessna172 {
             let t = (x - 0.60) / 0.32
             return V(x, y, top(y) + 0.004 + d + 0.095 * max(0, t) * max(0, t) + 0.012 * max(0, t))
         }
-        let cols = 40
+        let cols = 72
         var g: [[V]] = []
         let edge: [(x: Double, d: Double)] = [(0.640, 0.010), (0.612, 0.010), (0.600, 0.007), (0.594, 0.0), (0.598, -0.007), (0.608, -0.011)]
-        for e in edge { g.append((0...cols).map { j in let y = -0.528 + 1.056 * Double(j) / Double(cols); return V(e.x, y, top(y) + e.d) }) }
+        for e in edge { g.append((0...cols).map { j in let y = -0.558 + 1.116 * Double(j) / Double(cols); return V(e.x, y, top(y) + e.d) }) }
         for i in 1...12 {
             let x = 0.608 + 0.31 * Double(i) / 12
             g.append((0...cols).map { j in
@@ -287,11 +287,11 @@ extension Cessna172 {
             parts.append(MovingPart(name: name, mesh: r.soup, joints: [RigJoint(.rotate, .switch(id), pivot: c + V(0.003, 0, 0), axis: V(0, 1, 0), keys: [P2(0, 0.17), P2(1, -0.17)])], control: id))
         }
         // Master (red, split), avionics, then lights and pumps, as on the type.
-        rocker("generator.0", "ALT", -0.4920, -0.276, colour: red); rocker("battery", "BAT", -0.4755, -0.276, colour: red)
-        label(&k, "MASTER", -0.4838, -0.3030, height: 0.0042)
-        rocker("avionics", "AVIONICS", -0.4460, -0.276, w: 0.018)
+        rocker("generator.0", "ALT", -0.4920, -0.268, colour: red); rocker("battery", "BAT", -0.4755, -0.268, colour: red)
+        label(&k, "MASTER", -0.4838, -0.2950, height: 0.0042)
+        rocker("avionics", "AVIONICS", -0.4460, -0.268, w: 0.018)
         let row: [(String, String)] = [("beacon", "BEACON"), ("landingLight", "LAND"), ("taxiLight", "TAXI"), ("navLights", "NAV"), ("strobes", "STROBE"), ("pitotHeat", "PITOT"), ("fuelPump.0", "FUEL P")]
-        for (i, s) in row.enumerated() { rocker(s.0, s.1, -0.4120 + Double(i) * 0.0270 + (i >= 3 ? 0 : 0), -0.276) }
+        for (i, s) in row.enumerated() { rocker(s.0, s.1, -0.4120 + Double(i) * 0.0270 + (i >= 3 ? 0 : 0), -0.268) }
 
         // Key switch: OFF, R, L, BOTH, START.
         let ky = -0.470, kz = -0.210
@@ -381,7 +381,7 @@ extension Cessna172 {
         k.use(gap, .cabin); faceplate(&k, 0.390, -0.235, 0.232, 0.112, radius: 0.010, thickness: 0.0010)
         k.use(C(0.090, 0.092, 0.097), .cabin, 0.6); faceplate(&k, 0.390, -0.235, 0.228, 0.108, radius: 0.009, thickness: 0.0045, bevel: 0.002)
         k.use(steel, .metal); k.cylinder(face(0.390, -0.272, 0.0045), face(0.390, -0.272, 0.011), 0.009, sides: 28)
-        for (y, z) in [(-0.490, -0.455), (0.480, -0.455)] {
+        for (y, z) in [(-0.508, -0.455), (0.500, -0.455)] {
             k.use(black, .cabin, 0.5)
             k.lathe(face(y, z), V(-1, 0, 0), [P2(0, 0.030), P2(0.008, 0.029), P2(0.010, 0.025), P2(0.002, 0.023), P2(0.002, 0)], sides: 40)
             for i in -2...2 { k.box(face(y, z + Double(i) * 0.0085, 0.006), V(0.004, 0.0225 * (1 - 0.09 * Double(i * i)), 0.0007), bevel: 0.0003, frame: (MeshKit.unit(V(1, 0, 0.35)), V(0, 1, 0), MeshKit.unit(V(-0.35, 0, 1)))) }
@@ -391,7 +391,7 @@ extension Cessna172 {
         k.use(C(0.012, 0.03, 0.06), .cabin, 0.8); faceplate(&k, 0.330, -0.450, 0.128, 0.060, radius: 0.003, thickness: 0.0008)
         for (i, s) in ["MANEUVERING SPEED 105 KIAS", "FLAPS 10  110 KIAS", "FLAPS FULL  85 KIAS", "SPINS: FLAPS UP ONLY"].enumerated() { label(&k, s, 0.330, -0.4685 + Double(i) * 0.0125, height: 0.0042, lift: 0.0013) }
         label(&k, registration, -0.375, -0.5400 + 0.004, height: 0.0046)
-        for y in [-0.512, 0.512] { for z in [-0.485, -0.330, -0.170] { screw(&k, y, z, lift: 0) } }
+        for y in [-0.543, 0.543] { for z in [-0.485, -0.330, -0.170] { screw(&k, y, z, lift: 0) } }
     }
 
     // MARK: Yokes, pedals, pedestal
@@ -572,7 +572,7 @@ extension Cessna172 {
             cushion(V(-0.72, s * 0.235, 0.110), V(1, 0, -0.10), V(0.10, 0, 1) * -1, length: 0.46, width: 0.470, thick: 0.130, bolster: 0.018)
             cushion(V(-1.015, s * 0.225, -0.200), V(-0.22, 0, -1), V(1, 0, -0.22), length: 0.600, width: 0.450, thick: 0.110, bolster: 0.018)
         }
-        k.use(leatherDark, .cabin); k.box(V(-0.72, 0, 0.245), V(0.22, 0.46, 0.09), bevel: 0.01)
+        k.use(leatherDark, .cabin); k.box(V(-0.72, 0, 0.235), V(0.22, 0.40, 0.08), bevel: 0.01)
         // Baggage shelf and fire extinguisher between the front seats.
         k.use(carpet, .cabin, 0.95); k.box(V(-1.45, 0, 0.02), V(0.30, 0.38, 0.01), bevel: 0.004)
         k.use(red, .cabin, 0.35); k.cylinder(V(0.02, 0, 0.275), V(-0.24, 0, 0.275), 0.038, sides: 32, bevel: 0.012)

@@ -244,22 +244,45 @@ public struct MeshKit: Sendable {
         }
     }
 
-    /// Strokes laid on a curved surface: `at` maps a point of the drawing to a surface point and its normal.
+    /// Strokes laid on a curved surface: `at` maps a point of the drawing to a surface point and its normal. Corners and
+    /// ends are round.
     public mutating func strokes(_ lines: [[SIMD2<Double>]], width: Double, step: Double = 0.03, at: (SIMD2<Double>) -> (V, V)) {
         for l in lines where l.count >= 2 {
             for i in 0..<(l.count - 1) {
                 let a = l[i], b = l[i + 1], d = b - a, len = (d * d).sum().squareRoot()
                 guard len > 1e-9 else { continue }
-                let t = d / len * (width / 2), s = SIMD2(-t.y, t.x), p = a - t, q = b + t
-                let n = max(1, Int(((len + width) / step).rounded(.up)))
+                let t = d / len * (width / 2), s = SIMD2(-t.y, t.x)
+                let n = max(1, Int((len / step).rounded(.up)))
                 for k in 0..<n {
-                    let u = p + (q - p) * (Double(k) / Double(n)), v = p + (q - p) * (Double(k + 1) / Double(n))
+                    let u = a + d * (Double(k) / Double(n)), v = a + d * (Double(k + 1) / Double(n))
                     let c = [u + s, v + s, v - s, u - s].map(at)
                     triangle(c[0].0, c[1].0, c[2].0, c[0].1, c[1].1, c[2].1)
                     triangle(c[0].0, c[2].0, c[3].0, c[0].1, c[2].1, c[3].1)
                 }
             }
+            for p in l {
+                let c = at(p), rim = (0..<20).map { i in let a = Double(i) / 20 * 2 * .pi; return at(p + SIMD2(cos(a), sin(a)) * (width / 2)) }
+                for i in 0..<20 { let a = rim[i], b = rim[(i + 1) % 20]; triangle(c.0, a.0, b.0, c.1, a.1, b.1) }
+            }
         }
+    }
+
+    /// Rounds the corners of a polyline by cutting them `passes` times; the ends stay where they are.
+    public static func rounded(_ l: [SIMD2<Double>], passes: Int = 3) -> [SIMD2<Double>] {
+        guard l.count > 2 else { return l }
+        let closed = l[0] == l[l.count - 1]
+        var p = l
+        for _ in 0..<passes {
+            var q: [SIMD2<Double>] = closed ? [] : [p[0]]
+            for i in 0..<(p.count - 1) {
+                let a = p[i], b = p[i + 1]
+                if closed || i > 0 { q.append(a * 0.75 + b * 0.25) }
+                if closed || i < p.count - 2 { q.append(a * 0.25 + b * 0.75) }
+            }
+            q.append(closed ? q[0] : p[p.count - 1])
+            p = q
+        }
+        return p
     }
 
     public mutating func add(_ s: TriangleSoup) { soup.append(s) }
@@ -283,7 +306,7 @@ extension TriangleSoup {
             if s.allSatisfy({ $0 >= 0 }) { put(&hi, v[0], v[1], v[2]); continue }
             // Rotate so that vertex 0 is alone on its side.
             while (s[1] < 0) != (s[2] < 0) { v = [v[1], v[2], v[0]]; s = [s[1], s[2], s[0]] }
-            let a = CutVertex.mix(v[0], v[1], s[0] / (s[0] - s[1])), b = CutVertex.mix(v[0], v[2], s[0] / (s[0] - s[2]))
+            let a = CutVertex.cut(v[0], v[1], s[0], s[1]), b = CutVertex.cut(v[0], v[2], s[0], s[2])
             if s[0] < 0 { put(&lo, v[0], a, b); put(&hi, a, v[1], v[2]); put(&hi, a, v[2], b) }
             else { put(&hi, v[0], a, b); put(&lo, a, v[1], v[2]); put(&lo, a, v[2], b) }
             edge.append(CutSegment(a: a.p, b: b.p, na: d(a.n), nb: d(b.n)))
@@ -291,16 +314,20 @@ extension TriangleSoup {
         return (lo, hi, edge)
     }
 
-    /// Splits long edges until none is longer than `maxEdge`, so a later cut follows its curve closely.
+    /// Splits long edges until none is longer than `maxEdge`, so a later cut follows its curve closely. Whether an edge
+    /// is split depends on that edge alone, so the triangles on its two sides always agree and no pinholes open.
     public func refined(maxEdge: Double, where near: (SIMD3<Double>) -> Bool = { _ in true }) -> TriangleSoup {
         var out = TriangleSoup(origin: origin)
         func d(_ v: SIMD3<Float>) -> SIMD3<Double> { SIMD3(Double(v.x), Double(v.y), Double(v.z)) }
         for t in 0..<triangleCount {
             var stack = [((0..<3).map { k in CutVertex(p: d(positions[3 * t + k]), n: normals[3 * t + k], c: colour(t, k), f: field(t, k)) }, 0)]
             while let (v, depth) = stack.popLast() {
-                let l = [v[1].p - v[0].p, v[2].p - v[1].p, v[0].p - v[2].p].map { ($0 * $0).sum() }
+                let l = (0..<3).map { i -> Double in
+                    let a = v[i].p, b = v[(i + 1) % 3].p, e = b - a, q = (e * e).sum()
+                    return q > maxEdge * maxEdge && near((a + b) / 2) ? q : 0
+                }
                 let k = l[0] >= l[1] && l[0] >= l[2] ? 0 : (l[1] >= l[2] ? 1 : 2)
-                if l[k] <= maxEdge * maxEdge || depth > 12 || !near((v[0].p + v[1].p + v[2].p) / 3) {
+                if l[k] == 0 || depth > 40 {
                     out.add(v[0].p, v[1].p, v[2].p, na: v[0].n, nb: v[1].n, nc: v[2].n, ca: v[0].c, cb: v[1].c, cc: v[2].c, material: material[t], fields: SIMD3(v[0].f, v[1].f, v[2].f))
                     continue
                 }
@@ -345,6 +372,12 @@ public struct CutSegment: Sendable {
 
 struct CutVertex {
     var p: SIMD3<Double>, n: SIMD3<Float>, c: SIMD3<Float>, f: Float
+    /// Where the line from a to b crosses zero. The two triangles on an edge see it in opposite directions, so it is
+    /// always worked out from the same end; otherwise rounding leaves pinholes along the cut.
+    static func cut(_ a: CutVertex, _ b: CutVertex, _ sa: Double, _ sb: Double) -> CutVertex {
+        let first = a.p.x != b.p.x ? a.p.x < b.p.x : a.p.y != b.p.y ? a.p.y < b.p.y : a.p.z < b.p.z
+        return first ? mix(a, b, sa / (sa - sb)) : mix(b, a, sb / (sb - sa))
+    }
     static func mix(_ a: CutVertex, _ b: CutVertex, _ t: Double) -> CutVertex {
         let u = Float(t)
         var n = a.n + (b.n - a.n) * u

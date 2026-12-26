@@ -1,7 +1,7 @@
 // SKYFORGE — Apache-2.0
 // Writes a detailed aircraft for the web preview: one indexed vertex buffer per body and moving part, plus the joints.
-// Vertex (16 bytes): position int16 ×3 in units of `scale`, material uint8, 0, normal int8 ×3, 0, colour uint8 ×3
-// (square root of linear), surface field uint8 (0 … 255 = −1 … 1).
+// Vertex (20 bytes): position int16 ×3 in units of `scale`, material uint8, 0, normal int16 ×3, 0 0, colour uint8 ×3
+// (square root of linear), surface field uint8 (0 … 255 = −1 … 1). 8-bit normals show as facets in the paint's shine.
 import Foundation
 import SFFlightModel
 import SFPreview
@@ -13,20 +13,22 @@ enum AircraftExport {
         func mesh(_ s: TriangleSoup) -> [String: Any] {
             let reach = max(0.01, s.positions.map { max(abs($0.x), abs($0.y), abs($0.z)) }.max() ?? 1)
             let scale = reach / 32_700
-            var seen: [SIMD16<UInt8>: UInt32] = [:], vertices = Data(), indices: [UInt32] = []
+            var seen: [SIMD32<UInt8>: UInt32] = [:], vertices = Data(), indices: [UInt32] = []
             for t in 0..<s.triangleCount {
                 for k in 0..<3 {
                     let p = s.positions[3 * t + k] / scale, n = s.normals[3 * t + k], c = s.colour(t, k)
                     func i16(_ x: Float) -> UInt16 { UInt16(bitPattern: Int16(max(-32_767, min(32_767, x.rounded())))) }
-                    func i8(_ x: Float) -> UInt8 { UInt8(bitPattern: Int8(max(-127, min(127, (x * 127).rounded())))) }
                     func u8(_ x: Float) -> UInt8 { UInt8(max(0, min(255, (max(0, x).squareRoot() * 255).rounded()))) }
                     let x = i16(p.x), y = i16(p.y), z = i16(p.z)
                     let f = UInt8(max(0, min(255, ((s.field(t, k) + 1) * 127.5).rounded())))
-                    let v = SIMD16<UInt8>(UInt8(x & 255), UInt8(x >> 8), UInt8(y & 255), UInt8(y >> 8), UInt8(z & 255), UInt8(z >> 8),
-                                          s.material[t].rawValue, 0, i8(n.x), i8(n.y), i8(n.z), 0, u8(c.x), u8(c.y), u8(c.z), f)
+                    var v = SIMD32<UInt8>.zero
+                    for (i, w) in [x, y, z, UInt16(s.material[t].rawValue), i16(n.x * 32_767), i16(n.y * 32_767), i16(n.z * 32_767)].enumerated() {
+                        v[2 * i] = UInt8(w & 255); v[2 * i + 1] = UInt8(w >> 8)
+                    }
+                    v[16] = u8(c.x); v[17] = u8(c.y); v[18] = u8(c.z); v[19] = f
                     if let i = seen[v] { indices.append(i) } else {
                         let i = UInt32(seen.count); seen[v] = i; indices.append(i)
-                        for b in 0..<16 { vertices.append(v[b]) }
+                        for b in 0..<20 { vertices.append(v[b]) }
                     }
                 }
             }
