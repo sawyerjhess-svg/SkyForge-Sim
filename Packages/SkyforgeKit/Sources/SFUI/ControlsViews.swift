@@ -303,6 +303,22 @@ public struct TouchFlightControls: View {
     }
 }
 
+/// The tilt switches in Settings. They apply to the next flight.
+struct TiltSettings: View {
+    @State private var touch = TouchSettingsStore.load()
+    @State private var saveFailed = false
+
+    var body: some View {
+        Toggle("Tilt to steer", isOn: $touch.tiltEnabled)
+            .onChange(of: touch) { _, new in
+                do { try TouchSettingsStore.save(new); saveFailed = false } catch { saveFailed = true }
+            }
+        Toggle("Reverse tilt pitch", isOn: $touch.tiltReversePitch)
+            .disabled(!touch.tiltEnabled)
+        if saveFailed { Text("Tilt settings could not be saved.").font(.footnote) }
+    }
+}
+
 /// Keeps the app in landscape while the player steers by tilting, so a steep bank does not rotate the screen.
 /// The app delegate reports `mask` to UIKit.
 @MainActor
