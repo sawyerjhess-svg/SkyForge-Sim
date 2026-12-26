@@ -1031,6 +1031,9 @@ public final class WorldRenderer {
             return (d, try makeBuffer(Self.pack(s)), 3 * n)
         }
         try setCockpitScreens(model.screens.map { s in (s.id, s.corners.map { SIMD3<Float>(Float($0.x), Float($0.y), Float($0.z)) }) })
+        var lights = AircraftLightPoints(vertices: model.exteriorAtRest.positions)
+        if let l = model.landingLight { lights.nose = SIMD3<Float>(Float(l.x), Float(l.y), Float(l.z)) }
+        aircraftLightPoints = lights
         detailedAircraft = true
     }
 

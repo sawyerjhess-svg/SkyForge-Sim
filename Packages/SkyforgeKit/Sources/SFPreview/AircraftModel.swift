@@ -56,11 +56,19 @@ public struct AircraftModel: Sendable {
     public var eye: SIMD3<Double>
     public var lookDown: Double
     public var verticalFOVDegrees: Double
+    /// Landing and taxi light, when it is not at the nose.
+    public var landingLight: SIMD3<Double>?
+    /// Painted on the aircraft and shown on its flight display.
+    public var registration = ""
+    /// The stall warning is a reed blown by the airflow, not an electric horn.
+    public var stallReed = false
 
     public init(id: String, exterior: TriangleSoup, exteriorParts: [MovingPart] = [], cabin: TriangleSoup, cabinParts: [MovingPart] = [],
-                screens: [CockpitScreen] = [], propellers: [PropellerDisc] = [], eye: SIMD3<Double>, lookDown: Double, verticalFOVDegrees: Double = 62) {
+                screens: [CockpitScreen] = [], propellers: [PropellerDisc] = [], eye: SIMD3<Double>, lookDown: Double, verticalFOVDegrees: Double = 62,
+                landingLight: SIMD3<Double>? = nil) {
         self.id = id; self.exterior = exterior; self.exteriorParts = exteriorParts; self.cabin = cabin; self.cabinParts = cabinParts
         self.screens = screens; self.propellers = propellers; self.eye = eye; self.lookDown = lookDown; self.verticalFOVDegrees = verticalFOVDegrees
+        self.landingLight = landingLight
     }
 
     public var triangleCount: Int {

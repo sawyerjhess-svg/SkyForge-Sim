@@ -34,6 +34,23 @@ public enum ControlSound: String, Sendable, Equatable, CaseIterable {
     case trimTick
 }
 
+extension ControlSound {
+    /// The sound of a control in the systems tab or the cockpit, or nil for one that slides quietly.
+    public init?(for id: SystemControlID) {
+        switch id {
+        case .battery, .generator, .avionics, .fuelPump, .beacon, .navLights, .strobes, .taxiLight, .landingLight, .pitotHeat, .apu, .hydraulicPump, .bleedAir,
+             .cabinPressure, .wingAntiIce: self = .rocker
+        case .magnetos: self = .magneto
+        case .starter: self = .key
+        case .fuelSelector: self = .latch
+        case .breaker: self = .breaker
+        case .gear, .emergencyGear, .fuelLever, .parkingBrake, .intakeHeat: self = .lever
+        case .alternateStatic, .cabinHeater: self = .knob
+        case .mixture, .propeller, .cowlFlaps, .throttleShare, .speedbrake: return nil
+        }
+    }
+}
+
 /// Continuous sounds from the systems, 0 … 1 each.
 public struct SystemSounds: Sendable, Equatable {
     public var fuelPump = 0.0

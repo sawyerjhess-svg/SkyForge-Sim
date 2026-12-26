@@ -12,7 +12,7 @@ import SFFlightModel
 
     @Test func freshProgressUnlocksOnlyTheBasics() {
         let p = PlayerProgress()
-        #expect(p.unlockedAircraft.map(\.id) == [AircraftCatalog.sf1Trainer.id, AircraftCatalog.sfCruiser.id])
+        #expect(p.unlockedAircraft.map(\.id) == [AircraftCatalog.sf1Trainer.id, AircraftCatalog.sfCruiser.id, AircraftCatalog.c172s.id])
         #expect(p.unlockedMissions.map(\.id) == ["first-flight"])
     }
 
@@ -56,7 +56,7 @@ import SFFlightModel
         #expect(p.aircraft(for: wingman).isEmpty)           // jets locked
         p.record(result("first-flight")); p.record(result("pattern-landing"))
         #expect(p.aircraft(for: wingman).map(\.id) == [AircraftCatalog.sfT1Jet.id])
-        #expect(p.aircraft(for: MissionCatalog.firstFlight).count == 3)
+        #expect(p.aircraft(for: MissionCatalog.firstFlight).count == 4)
     }
 }
 
