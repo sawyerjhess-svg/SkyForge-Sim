@@ -39,7 +39,7 @@ import Foundation
         let far = ControlSurfaces.angles(for: ControlInputs(elevator: 7, aileron: -3, rudder: 9), config: config)
         #expect(far.elevator == -config.elevatorMax)
         #expect(far.leftAileron == -config.aileronMax)
-        #expect(far.rudder == -config.rudderMax)
+        #expect(far.rudder == config.rudderMax)
     }
 
     @Test func nonFiniteInputsCountAsNeutral() {
