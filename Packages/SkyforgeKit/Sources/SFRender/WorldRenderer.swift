@@ -6,6 +6,7 @@ import Foundation
 import Metal
 import simd
 import SFPreview
+import SFFlightModel
 import SFAtmosphere
 import SFQuickFlight
 import SFWorldGen
@@ -404,6 +405,19 @@ public final class WorldRenderer {
     public private(set) var lastDrawnEnvironmentCells = 0
     public var environmentCellCount: Int { environment?.cells.count ?? 0 }
     private var aircraft: (buffer: MTLBuffer, count: Int)?
+    /// A detailed aircraft's moving parts: `aircraft` and `cockpit` hold the fixed vertices first and then every part at
+    /// rest, so a pass that ignores the parts can draw the whole buffer with one matrix.
+    private struct RigPart { var start: Int, count: Int, joints: [RigJoint], visibility: RigVisibility? }
+    private var aircraftParts: [RigPart] = [], cockpitParts: [RigPart] = []
+    private var aircraftFixedCount = 0, cockpitFixedCount = 0
+    /// See-through windows of a detailed aircraft (`Material.canopy`), drawn blended from both sides.
+    private var windows: (buffer: MTLBuffer, count: Int)?
+    private let windowPipeline: MTLRenderPipelineState
+    private var propellers: [(disc: PropellerDisc, buffer: MTLBuffer, count: Int)] = []
+    /// True for an `AircraftModel`: its cabin is lit through its own windows and shows through them from outside.
+    private var detailedAircraft = false
+    /// Positions of the moving parts this frame (see `RigAnimator`).
+    public var aircraftPose = RigPose()
     /// Translucent propeller disc (material 9), drawn blended after the opaque airframe.
     private var propDisc: (buffer: MTLBuffer, count: Int)?
     private let propPipeline: MTLRenderPipelineState
@@ -534,6 +548,10 @@ public final class WorldRenderer {
         ga.sourceAlphaBlendFactor = .one; ga.destinationAlphaBlendFactor = .oneMinusSourceAlpha
         gd.depthAttachmentPixelFormat = .depth32Float
         do { canopyGlassPipeline = try device.makeRenderPipelineState(descriptor: gd) }
+        catch { throw RendererError.pipeline(String(describing: error)) }
+        gd.label = "AircraftWindows"
+        gd.fragmentFunction = lib.makeFunction(name: "window_glass_fragment")
+        do { windowPipeline = try device.makeRenderPipelineState(descriptor: gd) }
         catch { throw RendererError.pipeline(String(describing: error)) }
         do {
             let plib = try device.makeLibrary(source: PostShaders.source, options: nil)
@@ -963,6 +981,62 @@ public final class WorldRenderer {
         let prop = (0..<soup.triangleCount).filter { soup.material[$0] == .prop }
         aircraft = (try makeBuffer(Self.pack(soup, order: opaque)), opaque.count * 3)
         propDisc = prop.isEmpty ? nil : (try makeBuffer(Self.pack(soup, order: prop)), prop.count * 3)
+        aircraftParts = []; aircraftFixedCount = opaque.count * 3
+        windows = nil; propellers = []; detailedAircraft = false
+    }
+
+    /// A detailed aircraft: exterior, cabin, moving parts, windows, propellers and display rectangles, in one call.
+    /// It replaces `setAircraft(_:)` and `setCockpit`.
+    public func setAircraft(model: AircraftModel) throws {
+        func upload(_ body: TriangleSoup, _ parts: [MovingPart], windows glass: inout [PackedWorldVertex]) throws -> (MTLBuffer, Int, Int, [RigPart]) {
+            func split(_ s: TriangleSoup) -> (solid: [PackedWorldVertex], glass: [PackedWorldVertex]) {
+                let all = 0..<s.triangleCount
+                return (Self.pack(s, order: all.filter { s.material[$0] != .canopy }), Self.pack(s, order: all.filter { s.material[$0] == .canopy }))
+            }
+            let b = split(body)
+            var v = b.solid
+            glass += b.glass
+            let fixed = v.count
+            var out: [RigPart] = []
+            for p in parts {
+                let q = split(p.mesh)
+                glass += q.glass
+                out.append(RigPart(start: v.count, count: q.solid.count, joints: p.joints, visibility: p.visibility))
+                v += q.solid
+            }
+            return (try makeBuffer(v), v.count, fixed, out)
+        }
+        var glass: [PackedWorldVertex] = [], cabinGlass: [PackedWorldVertex] = []
+        let ext = try upload(model.exterior, model.exteriorParts, windows: &glass)
+        let cab = try upload(model.cabin, model.cabinParts, windows: &cabinGlass)
+        aircraft = (ext.0, ext.1); aircraftFixedCount = ext.2; aircraftParts = ext.3
+        cockpit = (cab.0, cab.1); cockpitFixedCount = cab.2; cockpitParts = cab.3
+        glass += cabinGlass
+        windows = glass.isEmpty ? nil : (try makeBuffer(glass), glass.count)
+        propDisc = nil
+        propellers = try model.propellers.map { d in
+            var s = TriangleSoup(origin: .zero)
+            let n = 48, nf = SIMD3<Float>(1, 0, 0)
+            func at(_ i: Int) -> SIMD3<Double> { let a = Double(i) / Double(n) * 2 * .pi; return d.centre + SIMD3(0, cos(a), sin(a)) * d.radius }
+            for i in 0..<n {
+                s.add(d.centre, at(i), at(i + 1), na: nf, nb: nf, nc: nf, colour: SIMD3(0.016, 0.016, 0.018), material: .prop)
+            }
+            return (d, try makeBuffer(Self.pack(s)), 3 * n)
+        }
+        try setCockpitScreens(model.screens.map { s in (s.id, s.corners.map { SIMD3<Float>(Float($0.x), Float($0.y), Float($0.z)) }) })
+        detailedAircraft = true
+    }
+
+    private static func matrix(_ t: RigTransform) -> simd_float4x4 {
+        func c(_ v: SIMD3<Double>, _ w: Float) -> SIMD4<Float> { SIMD4(Float(v.x), Float(v.y), Float(v.z), w) }
+        return simd_float4x4(columns: (c(t.x, 0), c(t.y, 0), c(t.z, 0), c(t.translation, 1)))
+    }
+    /// Draws a fixed body and its moving parts: `draw(matrix, start, count)` once each.
+    private func drawRig(model: simd_float4x4, fixed: Int, parts: [RigPart], _ draw: (simd_float4x4, Int, Int) -> Void) {
+        draw(model, 0, fixed)
+        for p in parts where p.count > 0 && (p.visibility?.isVisible(aircraftPose) ?? true) {
+            draw(model * Self.matrix(p.joints.transform(aircraftPose)), p.start, p.count)
+        }
     }
 
     /// Id of the display when a cockpit has only one.
@@ -971,6 +1045,7 @@ public final class WorldRenderer {
     /// Cockpit interior (body axes, like the aircraft) with one display.
     public func setCockpit(_ soup: TriangleSoup, screen c: [SIMD3<Float>]) throws {
         cockpit = (try makeBuffer(Self.pack(soup)), soup.triangleCount * 3)
+        cockpitFixedCount = soup.triangleCount * 3; cockpitParts = []
         try setCockpitScreens([(Self.mainScreen, c)])
     }
 
@@ -1277,10 +1352,12 @@ public final class WorldRenderer {
                     se.setDepthStencilState(shadowDepthState)
                     se.setCullMode(.none)
                     se.setDepthBias(0, slopeScale: 1.0, clamp: 0)
-                    var su = ShadowUniforms(lightViewProj: cascades[0], model: Self.modelMatrix(m, p - c.position))
                     se.setVertexBuffer(a.buffer, offset: 0, index: 0)
-                    se.setVertexBytes(&su, length: MemoryLayout<ShadowUniforms>.stride, index: 1)
-                    se.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: a.count)
+                    drawRig(model: Self.modelMatrix(m, p - c.position), fixed: aircraftFixedCount, parts: aircraftParts) { matrix, start, count in
+                        var su = ShadowUniforms(lightViewProj: cascades[0], model: matrix)
+                        se.setVertexBytes(&su, length: MemoryLayout<ShadowUniforms>.stride, index: 1)
+                        se.drawPrimitives(type: .triangle, vertexStart: start, vertexCount: count)
+                    }
                 }
             } else if doShadows {
                 se.setRenderPipelineState(shadowPipeline)
@@ -1381,10 +1458,12 @@ public final class WorldRenderer {
                 se.setRenderPipelineState(shadowPipeline)
                 se.setDepthStencilState(shadowDepthState)
                 se.setCullMode(.none)
-                var su = ShadowUniforms(lightViewProj: cascades[ci], model: Self.modelMatrix(m, p - c.position))
                 se.setVertexBuffer(a.buffer, offset: 0, index: 0)
-                se.setVertexBytes(&su, length: MemoryLayout<ShadowUniforms>.stride, index: 1)
-                se.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: a.count)
+                drawRig(model: Self.modelMatrix(m, p - c.position), fixed: aircraftFixedCount, parts: aircraftParts) { matrix, start, count in
+                    var su = ShadowUniforms(lightViewProj: cascades[ci], model: matrix)
+                    se.setVertexBytes(&su, length: MemoryLayout<ShadowUniforms>.stride, index: 1)
+                    se.drawPrimitives(type: .triangle, vertexStart: start, vertexCount: count)
+                }
             }
             se.endEncoding()
         }
@@ -1670,20 +1749,30 @@ public final class WorldRenderer {
             }
         }
         if let a = aircraft, let p = aircraftPosition, let m = aircraftBodyToENU {
-            var u = uniforms(model: Self.modelMatrix(m, p - c.position))
+            let body = Self.modelMatrix(m, p - c.position)
+            var u = uniforms(model: body)
+            func drawParts(_ buffer: MTLBuffer, _ fixed: Int, _ parts: [RigPart]) {
+                enc.setVertexBuffer(buffer, offset: 0, index: 0)
+                drawRig(model: body, fixed: fixed, parts: parts) { matrix, start, count in
+                    u.model = matrix
+                    enc.setVertexBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
+                    enc.setFragmentBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
+                    enc.drawPrimitives(type: .triangle, vertexStart: start, vertexCount: count)
+                }
+                u.model = body
+            }
             if cockpitView { u.cameraPos.w = 1 }
-            enc.setVertexBuffer(a.buffer, offset: 0, index: 0)
-            enc.setVertexBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
-            enc.setFragmentBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
-            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: a.count)
-            if cockpitView, let ck = cockpit {
+            drawParts(a.buffer, aircraftFixedCount, aircraftParts)
+            // A detailed cabin also shows through the windows from outside, up to where it is a few pixels wide.
+            let cabinDistance = p - c.position
+            let showsCabin = cockpitView || (detailedAircraft && simd_length(cabinDistance) < 120)
+            if showsCabin, let ck = cockpit {
                 u.cameraPos.w = 0
-                u.quality.y = 1
+                u.quality.y = detailedAircraft ? 2 : 1
                 defer { u.quality.y = 0 }
-                enc.setVertexBuffer(ck.buffer, offset: 0, index: 0)
+                drawParts(ck.buffer, cockpitFixedCount, cockpitParts)
                 enc.setVertexBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
                 enc.setFragmentBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
-                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: ck.count)
                 enc.setRenderPipelineState(screenPipeline)
                 for screen in cockpitScreens.values {
                     enc.setVertexBuffer(screen.quad, offset: 0, index: 0)
@@ -1692,8 +1781,35 @@ public final class WorldRenderer {
                 }
                 enc.setRenderPipelineState(pipeline)
             }
+            u.cameraPos.w = 0
+            if let w = windows, !cockpitView {
+                enc.setRenderPipelineState(windowPipeline)
+                enc.setDepthStencilState(propDepthState)
+                enc.setVertexBuffer(w.buffer, offset: 0, index: 0)
+                enc.setVertexBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
+                enc.setFragmentBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
+                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: w.count)
+                enc.setRenderPipelineState(pipeline)
+                enc.setDepthStencilState(depthState)
+            }
+            for d in propellers {
+                let blur = Float(aircraftPose[.propellerBlur(d.disc.engine)])
+                guard blur > 0.02 else { continue }
+                // Hub y and z, radius, and blade count with the opacity in its fraction.
+                var pd = SIMD4<Float>(Float(d.disc.centre.y), Float(d.disc.centre.z), Float(d.disc.radius), Float(d.disc.blades) + min(blur, 0.99))
+                enc.setRenderPipelineState(propPipeline)
+                enc.setDepthStencilState(propDepthState)
+                enc.setVertexBuffer(d.buffer, offset: 0, index: 0)
+                enc.setVertexBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
+                enc.setFragmentBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
+                enc.setFragmentBytes(&pd, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: d.count)
+                enc.setRenderPipelineState(pipeline)
+                enc.setDepthStencilState(depthState)
+            }
             if let pdisc = propDisc {
-                u.cameraPos.w = 0
+                var pd = SIMD4<Float>(0, -0.05, 0.95, 2.99)
+                enc.setFragmentBytes(&pd, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
                 enc.setRenderPipelineState(propPipeline)
                 enc.setDepthStencilState(propDepthState)
                 enc.setVertexBuffer(pdisc.buffer, offset: 0, index: 0)
@@ -1747,11 +1863,11 @@ public final class WorldRenderer {
             gu.cameraPos.w = 0                                 // keep the inner faces
             gu.quality.y = 1
             var gp = SIMD4<Float>(canopyDust, canopyScratches, canopyThickness, 0)
-            ge.setVertexBuffer(a.buffer, offset: 0, index: 0)
+            ge.setVertexBuffer(windows?.buffer ?? a.buffer, offset: 0, index: 0)
             ge.setVertexBytes(&gu, length: MemoryLayout<WorldUniforms>.stride, index: 1)
             ge.setFragmentBytes(&gu, length: MemoryLayout<WorldUniforms>.stride, index: 1)
             ge.setFragmentBytes(&gp, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-            ge.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: a.count)
+            ge.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: windows?.count ?? a.count)
             ge.endEncoding()
         }
     }

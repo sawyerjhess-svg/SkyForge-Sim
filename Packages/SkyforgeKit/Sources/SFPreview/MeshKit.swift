@@ -4,6 +4,7 @@
 // any distance and need no textures.
 import Foundation
 import SFMath
+import SFFlightModel
 
 public struct MeshKit: Sendable {
     public typealias V = SIMD3<Double>

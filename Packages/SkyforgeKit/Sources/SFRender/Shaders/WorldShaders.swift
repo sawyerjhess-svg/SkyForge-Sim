@@ -1918,9 +1918,12 @@ public enum WorldShaders {
             // Cabin interior: lit by the sky and the sunlit ground through the windows, from every side, and
             // by direct sun on the glare shield through the windscreen. The airframe's own shadow would
             // otherwise leave the whole cabin at the ground-bounce level (near black).
-            ambient = (u.ambientSky.rgb * 0.75 + u.ambientGround.rgb * 0.9 + u.sunColour.rgb * 0.035) * u.quality.y;
-            float shield = smoothstep(1.10, 1.20, in.local.x) * smoothstep(0.4, 0.8, n.z);
-            vis = shield * (1.0 - cloudShade);
+            ambient = u.ambientSky.rgb * 0.75 + u.ambientGround.rgb * 0.9 + u.sunColour.rgb * 0.035;
+            // A detailed cabin (2) has real window openings, so its sun patches come from the shadow map.
+            if (u.quality.y < 1.5) {
+                float shield = smoothstep(1.10, 1.20, in.local.x) * smoothstep(0.4, 0.8, n.z);
+                vis = shield * (1.0 - cloudShade);
+            }
         }
         float3 col;
         if (m == 1.0) {                                      // water (round 5: OceanShaders)
@@ -2027,6 +2030,20 @@ public enum WorldShaders {
             a *= 1.0 + 0.10 * groundNoise(rw, 1.5) * saturate(1.0 - fpw / 0.75) + 0.08 * groundNoise(rw + 19.0, 9.0) * saturate(1.0 - fpw / 4.5)
                    + 0.05 * groundNoise(rw * float2(1.0, 0.15) + 41.0, 4.0) * saturate(1.0 - fpw / 2.0);   // weathering streaks
             col = a * (u.sunColour.rgb * max(0.0, ndl) * vis + ambient);
+        } else if (m == 16.0 || m == 18.0) {
+            // Detailed aircraft: painted skin under a clear coat (16) and cabin trim (18). The vertex field holds the
+            // roughness (positive, 0 = the default) or how hidden the point is (negative).
+            float rough = in.field > 0.01 ? clamp(in.field, 0.05, 1.0) : (m == 16.0 ? 0.22 : 0.62);
+            float ao = 1.0 - saturate(-in.field);
+            float3 v = -dir;
+            float nv = max(1e-4, dot(n, v));
+            float F = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * (1.0 - 0.85 * rough);
+            float3 base = m == 16.0 ? min(albedo, float3(0.80)) * 0.72 : albedo;
+            // Trim grain, about 1.5 mm, gone before it would shimmer.
+            if (m == 18.0) base *= 1.0 + 0.10 * groundNoise(in.local.xy * 1.0 + in.local.zz * 0.7, 0.0015) * saturate(1.0 - localFp / 0.0012);
+            float3 env = m == 16.0 ? skyEnv(u, reflect(dir, n)) : ambient * 0.9;
+            col = base * (u.sunColour.rgb * max(0.0, ndl) * vis + ambient * ao) * (1.0 - 0.5 * F)
+                + u.sunColour.rgb * ggxLobe(n, v, toSun, rough, 0.04) * vis + env * F * ao * 0.9;
         } else if (m == 6.0 || m == 5.0) {                   // aircraft paint / glass: GGX
             // Panel seams on the airframe (aircraft-sized local coordinates only, not painted scenery).
             // White paint at ~0.66 albedo sat at the tone-map shoulder in midday sun, so the airframe read as a
@@ -2183,19 +2200,22 @@ public enum WorldShaders {
 
     // Spinning propeller disc: translucent blur, denser toward the blade tips, painted tip ring, opaque
     // spinner; slight two-blade modulation. Body axes: disc centred at (x, 0, −0.05), radius 0.95 m.
-    fragment float4 prop_fragment(WorldVarying in [[stage_in]], constant WorldUniforms& u [[buffer(1)]]) {
-        float2 q = float2(in.local.y, in.local.z + 0.05);
-        float r = length(q) / 0.95, th = atan2(q.y, q.x);
+    fragment float4 prop_fragment(WorldVarying in [[stage_in]], constant WorldUniforms& u [[buffer(1)]],
+                                  constant float4& pd [[buffer(2)]]) {
+        // pd: hub y and z, radius, blade count + opacity in the fraction.
+        float2 q = in.local.yz - pd.xy;
+        float r = length(q) / pd.z, th = atan2(q.y, q.x);
         // A motion-blurred disc: faint, denser toward the tips, fading out at the rim (no hard edge), with
         // the residual two-blade strobing a camera records and the painted tips as a thin soft band.
         float rim = 1.0 - smoothstep(0.93, 1.0, r);
-        float strobe = 0.72 + 0.28 * cos(2.0 * th + u.skyZenith.w * 37.0);
+        float strobe = 0.72 + 0.28 * cos(floor(pd.w) * th + u.skyZenith.w * 37.0);
         float alpha = (0.045 + 0.085 * smoothstep(0.15, 0.9, r)) * strobe * rim;
         float3 base = float3(0.02, 0.02, 0.022);
         float tip = smoothstep(0.895, 0.92, r) * (1.0 - smoothstep(0.95, 0.975, r));
         base = mix(base, float3(0.55, 0.45, 0.08), tip);
         alpha = mix(alpha, 0.10 * strobe, tip);
-        if (r < 0.12) { alpha = 1.0; base = float3(0.25, 0.25, 0.26); }                  // spinner
+        alpha *= fract(pd.w);
+        if (r < 0.12 && pd.w > 2.985 && pd.w < 2.995) { alpha = 1.0; base = float3(0.25, 0.25, 0.26); }                  // spinner
         float3 n = normalize(in.normal);
         float3 dir = normalize(in.rel);
         if (dot(n, dir) > 0.0) n = -n;
