@@ -21,7 +21,7 @@ extension AircraftConfig {
         p.powerPerEngine = 134_226                    // 180 hp
         p.staticThrustPerWatt = 0.0215; p.propEfficiency = 0.80
         p.maxRPM = 2_700
-        p.propTorqueRoll = 0.5; p.pFactorArm = 0.12
+        p.propTorqueRoll = 0.2; p.pFactorArm = 0.12     // the rigging of the wings takes out part of the torque
         p.windmillDragArea = 0.36
         var c = AircraftConfig(
             id: "org.skyforge.c172s", name: "Cessna 172S",
@@ -43,7 +43,7 @@ extension AircraftConfig {
         c.aileronDownRatio = 15.0 / 20; c.elevatorDownRatio = 23.0 / 28
         c.flapDetents = [0, 1.0 / 3, 2.0 / 3, 1]      // up, 10°, 20°, full (30°)
         c.flapTravelTime = 6.5
-        c.idlePowerFraction = 0.024                   // about 700 rpm
+        c.idlePowerFraction = 0.031                   // about 750 rpm, enough for the alternator
         c.airspeedCalibration = AirspeedCalibration(
             flapsUp: [SIMD2(53, 48), SIMD2(88, 90), SIMD2(95, 98), SIMD2(102, 105), SIMD2(107, 110), SIMD2(126, 129), SIMD2(160, 163)],
             flapsFull: [SIMD2(48, 40), SIMD2(85, 85)])

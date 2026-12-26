@@ -28,6 +28,7 @@ import SFInstruments
         r.aircraftPose = rig.pose
         let c = s.bodyToENUColumns, body = simd_double3x3(columns: (c.0, c.1, c.2)), p = s.positionENU
         let w = 960, h = 540
+        func at(_ x: Double, _ y: Double, _ z: Double) -> SIMD3<Double> { p + body * SIMD3<Double>(x, y, z) }
         func frame(_ name: String, _ camera: WorldCamera) throws -> [UInt8] {
             let img = try r.render(width: w, height: h, camera: camera, aircraftPosition: p, aircraftBodyToENU: body)
             _ = VisualRegression.check(name: name, rgb: img, width: w, height: h, goldenDir: goldenDir)
@@ -38,9 +39,9 @@ import SFInstruments
             for y in rows { for x in 0..<w { let i = 3 * (y * w + x); if test(Int(img[i]), Int(img[i + 1]), Int(img[i + 2])) { n += 1 } } }
             return Double(n) / Double(rows.count * w)
         }
-        let outside = try frame("metal_c172_outside", WorldCamera(position: p + body * SIMD3(8.5, -7.0, -1.6), target: p + body * SIMD3(-0.6, 0, -0.1), verticalFOVDeg: 38))
+        let outside = try frame("metal_c172_outside", WorldCamera(position: at(8.5, -7.0, -1.6), target: at(-0.6, 0, -0.1), verticalFOVDeg: 38))
         #expect(share(outside, h / 4..<h * 3 / 4) { r, g, b in r > 170 && g > 170 && b > 165 } > 0.03, "white airframe")
-        _ = try frame("metal_c172_tail", WorldCamera(position: p + body * SIMD3(-10, 6.0, -2.6), target: p + body * SIMD3(-1.5, 0, -0.3), verticalFOVDeg: 40))
+        _ = try frame("metal_c172_tail", WorldCamera(position: at(-10, 6.0, -2.6), target: at(-1.5, 0, -0.3), verticalFOVDeg: 40))
         r.cockpitView = true
         let view = CockpitView(model), ck = s.cockpitCamera(view: view)
         let inside = try frame("metal_c172_cockpit", WorldCamera(position: ck.position, target: ck.target, verticalFOVDeg: view.verticalFOVDegrees, up: ck.up, near: 0.05))
