@@ -2,13 +2,14 @@
 import Testing
 import Foundation
 import SFInput
+import SFInstruments
 @testable import SFQuickFlight
 
 @Suite struct CockpitTests {
     @Test func eyeIsInsideTheCabinAndThePFDIsInReach() {
         let e = Cockpit.eye
         #expect(e.z < -0.6 && e.z > -1.0 && abs(e.y) < 0.5 && e.x > -0.5 && e.x < 1.0)
-        let c = Cockpit.pfdCorners
+        let c = Cockpit.displayCorners
         #expect(c.count == 4)
         let centre = c.reduce(SIMD3<Double>.zero, +) / 4
         let d = centre - e
@@ -45,15 +46,55 @@ import SFInput
     }
 
     @Test func defaultViewHoldsTheInstrumentsAndTheHorizon() {
-        for corner in Cockpit.pfdCorners {
+        for corner in Cockpit.displayCorners {
             let v = inDefaultView(corner)
-            #expect(v.y > -0.85 && abs(v.x) < 0.4, "flight display corner at \(v)")
+            // 1.78 is the side edge of a 16:9 screen; current iPhones are wider.
+            #expect(v.y > -0.98 && v.y < 0 && abs(v.x) < 1.78, "instrument corner at \(v)")
         }
-        // Lowest row of engine and flight gauges, to the right of the display.
-        let gauge = inDefaultView(Cockpit.panel(0.185, -0.12))
-        #expect(gauge.y > -0.95 && gauge.x < 1.0, "gauges at \(gauge)")
         let horizon = inDefaultView(Cockpit.eye + SIMD3(1_000, 0, 0))
         #expect(horizon.y > 0.3 && horizon.y < 0.55, "horizon at \(horizon)")
+    }
+
+    @Test func tapsFindTheInstrumentUnderTheFinger() {
+        let c = Cockpit.displayCorners
+        for i in PanelInstrument.allCases {
+            let f = CockpitPanel.frame(i)
+            let u = (f.x + f.width / 2) / CockpitPanel.width, v = (f.y + f.height / 2) / CockpitPanel.height
+            let p = inDefaultView(c[0] + (c[1] - c[0]) * u + (c[3] - c[0]) * v)
+            #expect(Cockpit.instrument(atX: p.x / 2.16, y: p.y, aspect: 2.16) == i)
+        }
+        #expect(Cockpit.instrument(atX: 0, y: 0.5, aspect: 2.16) == nil, "the windscreen")
+        var look = HeadLook()
+        look.drag(dx: -1e6, dy: 0, viewHeight: 390, verticalFOVDegrees: 62)
+        #expect(Cockpit.instrument(atX: 0, y: 0, aspect: 2.16, look: look) == nil, "looking away from the panel")
+    }
+
+    /// Flies the real model and reads the panel against the aircraft's true state.
+    @Test func panelReadingsFollowTheFlight() {
+        var s = QuickFlightSession(start: .final)
+        s.setSpeeds(.sf1Trainer)
+        let start = s.data.trim
+        for _ in 0..<600 {
+            s.update(realDt: 1.0 / 60, device: InputMapper.DeviceState(analog: [TouchControls.throttle: 0.8, TouchControls.stickX: 0.05],
+                                                                        pressed: [TouchControls.trimUp]))
+            if s.crashed { break }
+        }
+        let d = s.data, e = s.state.attitude.euler, o = s.lastOutputs
+        #expect(!s.crashed)
+        #expect(abs(d.pitchDeg - e.pitch * 180 / .pi) < 1 && abs(d.rollDeg - e.roll * 180 / .pi) < 1)
+        #expect(abs(remainder(d.headingDeg - e.yaw * 180 / .pi, 360)) < 1)
+        #expect(abs(d.indicatedAirspeedKt - (o?.calibratedAirspeed ?? 0) / 0.514_444) < 2)
+        #expect(abs(d.indicatedAltitudeFt - s.state.altitude / 0.3048) < 30)
+        #expect(d.power == s.inputs.throttle && d.trim == s.elevatorTrim && d.trim > start)
+        #expect(d.rpm > 1_500 && d.rpm < 2_920)
+        #expect(abs(d.flapsDegrees - s.inputs.flaps * 30) < 1e-9 && d.gear == nil)
+    }
+
+    @Test func otherAircraftGetTheirOwnEngineFlapsAndGearReadings() {
+        let jet = QuickFlightSession(start: .runway, aircraft: .sf9Fighter).data
+        #expect(jet.maxRPM == nil && abs(jet.maxFlapsDeg - 25) < 1e-9 && jet.gear == 1)
+        let cruiser = QuickFlightSession(start: .runway, aircraft: .sf2Cruiser).data
+        #expect(cruiser.maxRPM == 2_500 && cruiser.gear == 1)
     }
 
     @Test func turningTheHeadTurnsTheCockpitCamera() {

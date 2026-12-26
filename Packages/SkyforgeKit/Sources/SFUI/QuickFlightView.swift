@@ -95,8 +95,10 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     @Published var crashed = false
     /// In-cockpit view (3D panel with a live SF-1000 PFD) instead of the chase camera.
     @Published var cockpit = false {
-        didSet { if cockpit != oldValue { headLook = HeadLook(); lookingAway = false } }
+        didSet { if cockpit != oldValue { headLook = HeadLook(); lookingAway = false; closeUp = nil } }
     }
+    /// The instrument shown large over the cockpit view, picked by a tap.
+    @Published var closeUp: PanelInstrument?
     /// Where the pilot is looking in the cockpit view, from drags on the screen.
     private var headLook = HeadLook()
     /// True when the head is turned from the default cockpit view, so the screen offers a way back.
@@ -245,6 +247,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
             s.place(state: state, inputs: inputs)
         }
         s.inputFilter = filter
+        s.setSpeeds(spec.vSpeeds)
         // Keyboard and mouse defaults sit above the flight defaults. Touch layout (sensitivity, curve) and the
         // player's saved bindings sit above those.
         // Controls settings (dead zones, pitch inversion, touch sensitivity) apply to the default and touch layers.
@@ -286,6 +289,12 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         headLook.drag(dx: dx, dy: dy, viewHeight: viewHeight, verticalFOVDegrees: Cockpit.verticalFOVDegrees)
     }
     func recentreHead() { headLook.recentre() }
+    /// Shows the tapped instrument large. A tap on the same one, or away from the panel, closes it.
+    func tapCockpit(x: Double, y: Double, aspect: Double) {
+        guard cockpit else { return }
+        let hit = Cockpit.instrument(atX: x, y: y, aspect: aspect, look: headLook)
+        closeUp = hit == closeUp ? nil : hit
+    }
 
     func attach(_ view: MTKView) {
         guard let device = view.device ?? MTLCreateSystemDefaultDevice() else { status = .failed("No Metal device."); return }
@@ -307,7 +316,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         let lighting = lightingForTimeOfDay()
         do { renderer = try WorldRenderer(device: device, colorFormat: .bgra8Unorm, lighting: lighting) }
         catch { status = .failed("Renderer: \(error)"); return }
-        do { try renderer?.setCockpit(Cockpit.mesh(), screen: Cockpit.pfdCorners.map { SIMD3<Float>(Float($0.x), Float($0.y), Float($0.z)) }) }
+        do { try renderer?.setCockpit(Cockpit.mesh(), screen: Cockpit.displayCorners.map { SIMD3<Float>(Float($0.x), Float($0.y), Float($0.z)) }) }
         catch { attribution.append("Cockpit view unavailable: \(error)") }
         // Fair-weather cumulus; march quality by device tier (the march runs at half resolution).
         renderer?.clouds = .fairWeather
@@ -402,17 +411,17 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         }
     }
 
-    /// Rasterizes the PFD off the main thread (~15 Hz) and uploads it to the cockpit screen.
+    /// Draws the instrument face off the main thread (up to 30 Hz) and uploads it to the cockpit screen. The size gives
+    /// about two pixels for each screen pixel on an iPhone, and one on a large iPad.
     private func refreshCockpitPFD() {
         guard !pfdBusy else { return }
         pfdBusy = true
         let d = session.data
         Task.detached(priority: .userInitiated) {
-            let w = 512, h = 320
-            let img = Raster2D.render(PFD.draw(d, options: PFDOptions(), width: Double(w), height: Double(h)), width: w, height: h)
-            let bytes = img.bytes()
+            let w = 2_560, h = Int((2_560 * CockpitPanel.height / CockpitPanel.width).rounded())
+            let pixels = InstrumentBitmap.rgba(CockpitPanel.draw(d), width: w, height: h)
             await MainActor.run {
-                self.renderer?.updateCockpitScreen(rgb: bytes, width: w, height: h)
+                if let pixels { self.renderer?.updateCockpitScreen(rgba: pixels, width: w, height: h) }
                 self.pfdBusy = false
             }
         }
@@ -480,7 +489,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
             if lookingAway == headLook.isCentred { lookingAway.toggle() }
             let ck = session.cockpitCamera(look: headLook)
             camera = WorldCamera(position: ck.position, target: ck.target, verticalFOVDeg: Cockpit.verticalFOVDegrees, up: ck.up, near: 0.05)
-            if hudCounter % 4 == 0 { refreshCockpitPFD() }
+            if hudCounter % 2 == 0 { refreshCockpitPFD() }
         } else {
             let cam = session.chaseCamera(distance: chaseControl.distance, orbit: chaseControl.orbit)
             camera = WorldCamera(position: cam.position, target: cam.target)
@@ -813,6 +822,23 @@ public struct QuickFlightView: View {
         .padding(.top, 8)
     }
 
+    /// A tapped instrument, drawn as vectors at the screen's own resolution. It stays live, and a tap closes it.
+    private func closeUp(_ instrument: PanelInstrument) -> some View {
+        GeometryReader { geo in
+            InstrumentCanvas(CockpitPanel.draw(instrument, controller.hud))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .frame(maxWidth: geo.size.width * 0.52, maxHeight: geo.size.height * 0.74)
+                .contentShape(Rectangle())
+                .onTapGesture { controller.closeUp = nil }
+                .accessibilityElement()
+                .accessibilityLabel(instrument.title)
+                .accessibilityHint("Closes the close-up")
+                .accessibilityAddTraits(.isButton)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+        }
+        .padding(.bottom, 8)
+    }
+
     private var flightMenu: some View {
         Menu {
             Section("Restart") {
@@ -835,15 +861,28 @@ public struct QuickFlightView: View {
 
     private var flightScreen: some View {
         ZStack {
+            #if os(macOS)
+            GeometryReader { geo in
+                QuickFlightMetalView(controller: controller)
+                    .onTapGesture { p in
+                        let size = geo.size
+                        guard size.width > 0, size.height > 0 else { return }
+                        controller.tapCockpit(x: Double(p.x / size.width) * 2 - 1, y: 1 - Double(p.y / size.height) * 2,
+                                              aspect: Double(size.width / size.height))
+                    }
+            }
+            .ignoresSafeArea()
+            #else
             QuickFlightMetalView(controller: controller).ignoresSafeArea()
-            #if os(iOS)
             CameraGestureSurface(inCockpit: controller.cockpit,
                                  onLook: { controller.dragHead(dx: $0, dy: $1, viewHeight: $2) },
                                  onPinch: { controller.pinchChase(scale: $0) },
                                  onDrag: { controller.dragChase(points: $0) },
-                                 onDoubleTap: { controller.cockpit.toggle() })
+                                 onDoubleTap: { controller.cockpit.toggle() },
+                                 onTap: { controller.tapCockpit(x: $0, y: $1, aspect: $2) })
                 .ignoresSafeArea()
             #endif
+            if let instrument = controller.closeUp { closeUp(instrument) }
             VStack {
                 topBar
                 if let hud = controller.gameplayHUD {

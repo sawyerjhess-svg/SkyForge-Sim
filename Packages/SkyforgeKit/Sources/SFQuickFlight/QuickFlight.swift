@@ -538,11 +538,16 @@ public struct QuickFlightSession: Sendable {
             inputs = trim.inputs
         }
         gearActuator = GearActuator(position: inputs.gear)
+        instruments.data.maxFlapsDeg = aircraft.flapMax * 180 / .pi
+        instruments.data.maxRPM = aircraft.propulsion?.kind == .turbojet ? nil : aircraft.maxRPM
+        instruments.data.gear = aircraft.retractableGear ? inputs.gear : nil
         keepGivenInputs()
         systems.settle(altitudeFt: state.altitude / 0.3048)
     }
 
     public var data: InstrumentData { instruments.data }
+    /// Speeds marked on the airspeed instruments.
+    public mutating func setSpeeds(_ v: VSpeeds) { instruments.data.speeds = v }
     /// Aircraft position in world coordinates (x east, y north, z up).
     public var positionENU: SIMD3<Double> { SIMD3(state.positionNED.y, state.positionNED.x, -state.positionNED.z) }
     /// Columns of the body (x fwd, y right, z down) → world ENU rotation.
@@ -636,6 +641,9 @@ public struct QuickFlightSession: Sendable {
             instruments.data.indicatedAltitudeFt += 40 * effect
             instruments.data.indicatedAirspeedKt += 3 * effect
         }
+        instruments.data.trim = elevatorTrim
+        instruments.data.displayPowered = systems.avionicsPowered
+        if instruments.data.maxRPM == nil && !systems.engines[0].upToSpeed { instruments.data.power = 0 }
         let vBefore = state.velocityNED.z
         state = model.step(state, inputs: applied, environment: environment, dt: Self.dt)
         time += Self.dt
