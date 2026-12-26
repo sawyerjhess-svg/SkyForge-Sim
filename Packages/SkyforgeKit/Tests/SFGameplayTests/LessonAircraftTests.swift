@@ -110,9 +110,9 @@ struct LessonFlight {
                 let pitch = min(0.17, (session.lastOutputs?.alpha ?? 0) - wantedSink / speed + (sink - wantedSink) * 0.05)
                 u.elevator = onWheels ? 0 : max(-0.2, min(0.9, (pitch - e.pitch) * 4 - r.y * 1.2 + 0.2))
                 u.aileron = max(-1, min(1, -e.roll * 2 - r.x * 0.3))
-                // Small steering inputs on the wheels: the nose wheel turns with the pedals, so a big one at speed tips the plane.
-                let off = Self.wrap(frame.heading - e.yaw)
-                u.rudder = onWheels ? max(-0.1, min(0.1, (off - p.right * 0.01) * 0.4 - r.z * 0.2)) : max(-1, min(1, off * 2 - r.z * 0.5))
+                // On the wheels, steer back to the centreline as well as straight.
+                let off = Self.wrap(frame.heading - e.yaw) - (onWheels ? p.right * 0.01 : 0)
+                u.rudder = max(-1, min(1, off * 2 - r.z * 0.5))
                 fly(u)
             } else {
                 let path = max(0, aim - p.along) * tan(3 * Double.pi / 180) + session.gearHeight
