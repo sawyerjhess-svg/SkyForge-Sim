@@ -20,6 +20,7 @@ public struct TouchFlightControls: View {
     public let layout: TouchLayout
     /// Trim in effect, -1 (nose down) … 1 (nose up), for the readout.
     public let trim: Double
+    public let flapsDegrees: Double
     /// Changes when a flight starts or restarts: the current hold then becomes level flight.
     public let flightID: Int
     public var onChange: (InputMapper.DeviceState) -> Void
@@ -30,22 +31,25 @@ public struct TouchFlightControls: View {
     @State private var tilt: MotionTiltInput?
     private let tick = Timer.publish(every: 1.0 / 60, on: .main, in: .common).autoconnect()
 
-    public init(layout: TouchLayout, trim: Double, flightID: Int, onChange: @escaping (InputMapper.DeviceState) -> Void) {
+    public init(layout: TouchLayout, trim: Double, flapsDegrees: Double, flightID: Int, onChange: @escaping (InputMapper.DeviceState) -> Void) {
         self.layout = layout.clamped
         self.trim = trim
+        self.flapsDegrees = flapsDegrees
         self.flightID = flightID
         self.onChange = onChange
     }
 
     private var steersByTilt: Bool { layout.tiltEnabled && (tilt?.isAvailable ?? true) }
 
+    /// The controls keep to the corners, so the instrument panel stays clear in the middle. With the stick shown,
+    /// brake sits beside the throttle.
     public var body: some View {
         let c = layout
         HStack(alignment: .bottom, spacing: 16) {
             if c.stickSide == .right {
                 throttleAndRudder(c)
-                Spacer(minLength: 0)
-                buttonCluster(c)
+                if steersByTilt { Spacer(minLength: 0) }
+                brakeColumn(c)
                 if !steersByTilt {
                     Spacer(minLength: 0)
                     stickPad(c)
@@ -55,12 +59,13 @@ public struct TouchFlightControls: View {
                     stickPad(c)
                     Spacer(minLength: 0)
                 }
-                buttonCluster(c)
-                Spacer(minLength: 0)
+                brakeColumn(c)
+                if steersByTilt { Spacer(minLength: 0) }
                 throttleAndRudder(c)
             }
         }
-        .padding(24)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
         .opacity(c.opacity)
         .onAppear { syncTilt() }
         .onDisappear {
@@ -98,9 +103,8 @@ public struct TouchFlightControls: View {
         return GeometryReader { geo in
             let r = min(geo.size.width, geo.size.height) / 2
             ZStack {
-                Circle().fill(.black.opacity(0.35))
-                Circle().stroke(.white.opacity(0.4), lineWidth: 2)
-                Circle().fill(.white.opacity(0.85)).frame(width: r * 0.5, height: r * 0.5)
+                Circle().fill(FlightOverlay.backing)
+                Circle().fill(.white.opacity(0.85)).frame(width: r * 0.35, height: r * 0.35)
                     .offset(x: stick.x * r * 0.75, y: stick.y * r * 0.75)
             }
             .contentShape(Circle())
@@ -119,50 +123,73 @@ public struct TouchFlightControls: View {
         .frame(width: side, height: side)
     }
 
-    /// The throttle at the screen edge with the rudder bar under it. The bar narrows when the screen has no room for
-    /// its full width; the layout priority sizes it before the button cluster.
+    /// The throttle at the screen edge with flaps and trim beside it and the rudder bar under them, so the instruments
+    /// stay clear in the middle. The bar narrows when the screen has no room for its full width; the layout priority
+    /// sizes it before the other buttons.
     private func throttleAndRudder(_ c: TouchLayout) -> some View {
-        VStack(alignment: c.stickSide == .right ? .leading : .trailing, spacing: 14 * c.scale) {
-            throttleLever(c)
+        VStack(alignment: c.stickSide == .right ? .leading : .trailing, spacing: 10 * c.scale) {
+            HStack(alignment: .bottom, spacing: 6 * c.scale) {
+                if c.stickSide == .right {
+                    throttleLever(c)
+                    flapStepper(c)
+                    trimStepper(c)
+                } else {
+                    trimStepper(c)
+                    flapStepper(c)
+                    throttleLever(c)
+                }
+            }
             if c.showRudder {
                 rudderBar(c)
-                    .frame(minWidth: 70 * c.scale, maxWidth: 200 * c.scale)
+                    .frame(minWidth: 70 * c.scale, maxWidth: 152 * c.scale)
                     .frame(height: 44 * c.scale)
             }
         }
         .layoutPriority(2)
     }
 
+    /// A thin track with a small handle. The whole pill takes the touch.
     private func throttleLever(_ c: TouchLayout) -> some View {
-        GeometryReader { geo in
-            ZStack(alignment: .bottom) {
-                RoundedRectangle(cornerRadius: 14).fill(.black.opacity(0.35))
-                RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.18))
-                    .frame(height: geo.size.height * throttle.value)
-                Text("\(Int((throttle.value * 100).rounded()))%")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.white)
-                    .padding(.bottom, 8)
+        let percent = Int((throttle.value * 100).rounded())
+        return VStack(spacing: 4 * c.scale) {
+            Text("\(percent)%")
+                .font(.system(size: 12 * c.scale, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.7), radius: 2)
+                .accessibilityHidden(true)
+            GeometryReader { geo in
+                let inset = 14 * c.scale
+                let travel = max(1, geo.size.height - 2 * inset)
+                ZStack(alignment: .bottom) {
+                    Capsule().fill(FlightOverlay.backing)
+                    Capsule().fill(FlightOverlay.track).frame(width: 3, height: travel).padding(.bottom, inset)
+                    Capsule().fill(.white).frame(width: 3, height: travel * throttle.value).padding(.bottom, inset)
+                    Capsule().fill(.white).frame(width: 26 * c.scale, height: 10 * c.scale)
+                        .padding(.bottom, inset - 5 * c.scale + travel * throttle.value)
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .contentShape(Capsule())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                    throttle = TouchThrottle(minY: inset, maxY: inset + travel, value: throttle.value)
+                    throttle.touch(atY: g.location.y)
+                    publish()
+                })
+                .accessibilityElement()
+                .accessibilityLabel("Throttle")
+                .accessibilityValue("\(percent) percent")
             }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-                throttle = TouchThrottle(minY: 0, maxY: geo.size.height, value: throttle.value)
-                throttle.touch(atY: g.location.y)
-                publish()
-            })
-            .accessibilityLabel("Throttle")
-            .accessibilityValue("\(Int((throttle.value * 100).rounded())) percent")
+            .frame(width: 44 * c.scale, height: 160 * c.scale)
         }
-        .frame(width: 70 * c.scale, height: 220 * c.scale)
     }
 
     /// Spring-return rudder bar: drag left or right, let go to centre.
     private func rudderBar(_ c: TouchLayout) -> some View {
         GeometryReader { geo in
             ZStack {
-                Capsule().fill(.black.opacity(0.35))
-                Capsule().stroke(.white.opacity(0.4), lineWidth: 2)
-                Capsule().fill(.white.opacity(0.85))
-                    .frame(width: 26 * c.scale, height: geo.size.height * 0.7)
+                Capsule().fill(FlightOverlay.backing)
+                Capsule().fill(FlightOverlay.track).frame(width: geo.size.width * 0.8, height: 3)
+                Capsule().fill(.white)
+                    .frame(width: 10 * c.scale, height: 26 * c.scale)
                     .offset(x: rudder * geo.size.width * 0.4)
             }
             .contentShape(Capsule())
@@ -176,66 +203,90 @@ public struct TouchFlightControls: View {
                     rudder = 0
                     publish()
                 })
+            .accessibilityElement()
             .accessibilityLabel("Rudder")
         }
     }
 
-    /// Flaps, brake and trim. Two columns where they fit, one on a narrow screen. The layout priority offers the
-    /// cluster all the free width, instead of a share split with the spacers.
-    private func buttonCluster(_ c: TouchLayout) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .bottom, spacing: 12 * c.scale) {
-                flapColumn(c)
-                trimColumn(c)
-            }
-            VStack(spacing: 12 * c.scale) {
-                flapColumn(c)
-                trimColumn(c)
-            }
-        }
-        .layoutPriority(1)
-    }
-
-    private func trimColumn(_ c: TouchLayout) -> some View {
-        VStack(spacing: 12 * c.scale) {
-            holdButton("Trim up", control: TouchControls.trimUp, c)
-            Text(TrimReadout.text(trim))
-                .font(.caption.monospacedDigit()).foregroundStyle(.white)
-                .frame(width: 96 * c.scale)
-                .accessibilityLabel("Trim")
-                .accessibilityValue(TrimReadout.text(trim))
-            holdButton("Trim down", control: TouchControls.trimDown, c)
+    @ViewBuilder private func flapStepper(_ c: TouchLayout) -> some View {
+        if c.showFlapButtons {
+            stepper("Flaps", value: "\(Int(flapsDegrees.rounded()))°", c,
+                    up: ("Flaps up", TouchControls.flapsUp), down: ("Flaps down", TouchControls.flapsDown))
         }
     }
 
-    private func flapColumn(_ c: TouchLayout) -> some View {
-        VStack(spacing: 12 * c.scale) {
+    private func trimStepper(_ c: TouchLayout) -> some View {
+        stepper("Trim", value: TrimReadout.text(trim), c,
+                up: ("Trim up", TouchControls.trimUp), down: ("Trim down", TouchControls.trimDown))
+    }
+
+    private func brakeColumn(_ c: TouchLayout) -> some View {
+        VStack(spacing: 10 * c.scale) {
             if steersByTilt {
-                Button("Calibrate") {
+                Button {
                     tilt?.recentre()
                     publish()
+                } label: {
+                    captioned("Calibrate", symbol: "gyroscope", c)
+                        .background(FlightOverlay.backing, in: RoundedRectangle(cornerRadius: Self.corner * c.scale))
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Calibrate")
                 .accessibilityHint("Makes the way you hold the device now level flight")
             }
-            if c.showFlapButtons {
-                holdButton("Flaps down", control: TouchControls.flapsDown, c)
-                holdButton("Flaps up", control: TouchControls.flapsUp, c)
+            held("Brake", control: TouchControls.brake, c) {
+                captioned("Brake", symbol: "brakesignal", c)
             }
-            holdButton("Brake", control: TouchControls.brake, c)
+            .background(FlightOverlay.backing, in: RoundedRectangle(cornerRadius: Self.corner * c.scale))
         }
+    }
+
+    private static let corner = 14.0
+    private static let clusterWidth = 48.0
+
+    /// Up arrow, name and value, down arrow in one slim pill.
+    private func stepper(_ name: String, value: String, _ c: TouchLayout,
+                         up: (title: String, control: String), down: (title: String, control: String)) -> some View {
+        VStack(spacing: 0) {
+            held(up.title, control: up.control, c) { arrow("chevron.up", c) }
+            VStack(spacing: 0) {
+                Text(name).font(.system(size: 9 * c.scale, weight: .medium)).foregroundStyle(.white.opacity(0.8))
+                Text(value).font(.system(size: 12 * c.scale, weight: .semibold).monospacedDigit()).foregroundStyle(.white)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(width: (Self.clusterWidth - 4) * c.scale)
+            .accessibilityElement()
+            .accessibilityLabel(name)
+            .accessibilityValue(value)
+            held(down.title, control: down.control, c) { arrow("chevron.down", c) }
+        }
+        .background(FlightOverlay.backing, in: RoundedRectangle(cornerRadius: Self.corner * c.scale))
+    }
+
+    private func arrow(_ symbol: String, _ c: TouchLayout) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15 * c.scale, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: Self.clusterWidth * c.scale, height: 44 * c.scale)
+    }
+
+    private func captioned(_ name: String, symbol: String, _ c: TouchLayout) -> some View {
+        VStack(spacing: 2 * c.scale) {
+            Image(systemName: symbol).font(.system(size: 17 * c.scale, weight: .medium))
+            Text(name).font(.system(size: 9 * c.scale, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .foregroundStyle(.white)
+        .frame(width: 58 * c.scale, height: 52 * c.scale)
+        .contentShape(Rectangle())
     }
 
     /// A touch button: held while the finger is down, so the flight sees a pressed control for those frames.
-    private func holdButton(_ title: String, control: String, _ c: TouchLayout) -> some View {
-        Text(title)
-            .font(.caption.bold())
-            .foregroundStyle(.white)
-            .frame(width: 96 * c.scale, height: 44 * c.scale)
-            .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12)
-                .stroke(.white.opacity(pressed.contains(control) ? 0.95 : 0.4), lineWidth: 2))
-            .contentShape(RoundedRectangle(cornerRadius: 12))
+    private func held(_ title: String, control: String, _ c: TouchLayout,
+                      @ViewBuilder label: () -> some View) -> some View {
+        label()
+            .background(.white.opacity(pressed.contains(control) ? 0.4 : 0), in: RoundedRectangle(cornerRadius: Self.corner * c.scale))
+            .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { _ in
                     guard !pressed.contains(control) else { return }
@@ -246,6 +297,7 @@ public struct TouchFlightControls: View {
                     pressed.remove(control)
                     publish()
                 })
+            .accessibilityElement()
             .accessibilityLabel(title)
             .accessibilityAddTraits(.isButton)
     }
@@ -288,12 +340,18 @@ public enum FlightOrientationLock {
     }
 }
 
-/// Camera gestures for the flight view: a pinch sets the chase distance, a two-finger drag orbits the camera
-/// and a double tap toggles the cockpit view. It sits under the controls, so the controls keep their touches.
+/// Camera gestures for the flight view. A double tap toggles the cockpit view. Outside, a pinch sets the chase
+/// distance and a two-finger drag orbits the camera. In the cockpit, a drag turns the pilot's head and a tap picks
+/// an instrument. It sits under the controls, so the controls keep their touches.
 struct CameraGestureSurface: UIViewRepresentable {
+    var inCockpit: Bool
+    /// Finger travel in points (y down) and the height of the view.
+    var onLook: (_ dx: Double, _ dy: Double, _ viewHeight: Double) -> Void
     var onPinch: (Double) -> Void
     var onDrag: (Double) -> Void
     var onDoubleTap: () -> Void
+    /// A single tap in the cockpit, from -1 to 1 right and up from the centre, with the view's width over its height.
+    var onTap: (_ x: Double, _ y: Double, _ aspect: Double) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -302,10 +360,14 @@ struct CameraGestureSurface: UIViewRepresentable {
         view.backgroundColor = .clear
         let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pinched(_:)))
         let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.panned(_:)))
-        pan.minimumNumberOfTouches = 2
+        pan.minimumNumberOfTouches = inCockpit ? 1 : 2
         pan.maximumNumberOfTouches = 2
+        context.coordinator.pan = pan
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
         tap.numberOfTapsRequired = 2
+        let single = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tappedOnce(_:)))
+        single.require(toFail: tap)
+        view.addGestureRecognizer(single)
         pinch.delegate = context.coordinator
         pan.delegate = context.coordinator
         view.addGestureRecognizer(pinch)
@@ -316,24 +378,37 @@ struct CameraGestureSurface: UIViewRepresentable {
 
     func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.pan?.minimumNumberOfTouches = inCockpit ? 1 : 2
     }
 
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: CameraGestureSurface
+        weak var pan: UIPanGestureRecognizer?
 
         init(_ parent: CameraGestureSurface) { self.parent = parent }
 
         @objc func pinched(_ g: UIPinchGestureRecognizer) {
-            guard g.state == .changed else { return }
+            guard g.state == .changed, !parent.inCockpit else { return }
             parent.onPinch(Double(g.scale))
             g.scale = 1
         }
 
         @objc func panned(_ g: UIPanGestureRecognizer) {
             guard g.state == .changed else { return }
-            parent.onDrag(Double(g.translation(in: g.view).x))
+            let t = g.translation(in: g.view)
+            if parent.inCockpit {
+                parent.onLook(Double(t.x), Double(t.y), Double(g.view?.bounds.height ?? 0))
+            } else {
+                parent.onDrag(Double(t.x))
+            }
             g.setTranslation(.zero, in: g.view)
+        }
+
+        @objc func tappedOnce(_ g: UITapGestureRecognizer) {
+            guard parent.inCockpit, let size = g.view?.bounds.size, size.width > 0, size.height > 0 else { return }
+            let p = g.location(in: g.view)
+            parent.onTap(Double(p.x / size.width) * 2 - 1, 1 - Double(p.y / size.height) * 2, Double(size.width / size.height))
         }
 
         @objc func tapped(_ g: UITapGestureRecognizer) {

@@ -14,7 +14,12 @@ Record the device, OS, and app build for each row. A row passes only if the beha
 - [ ] The way the device is held when the flight appears is level flight. Calibrate and Restart take a new level hold.
 - [ ] Bank the device steeply, in both landscape directions: the screen does not rotate. Menus rotate again after Close.
 - [ ] Settings, "Reverse tilt pitch" swaps nose up and down. "Tilt to steer" off brings back the stick.
-- [ ] Hold Brake after landing: the aircraft slows. Trim up and Trim down move the readout and the nose, and the trim stays when released.
+- [ ] Hold Brake after landing: the aircraft slows. The Trim arrows move the readout and the nose, and the trim stays when released.
+- [ ] In the cockpit, one finger on the view turns the pilot's head: the scene follows the finger, and it stays where you leave it. The centre button brings the default view back.
+- [ ] Look around with one finger while another holds the throttle: both respond, and the drag does not move any control.
+- [ ] The default cockpit view shows the flight display and the round gauges, and no control covers them. All of them move in flight.
+- [ ] Tap an instrument in the cockpit: it opens large, stays live and has no jagged edges. A tap closes it.
+- [ ] The info strip along the top matches the flight display. Map credits fade after 10 seconds and return from the menu.
 - [ ] The buttons fit without overlap on the smallest iPhone and on an iPad.
 - [ ] With tilt off, drag the stick pad: the aircraft rolls and pitches, and the stick springs back when released.
 - [ ] Drag the throttle: it holds its value after release.

@@ -6,7 +6,6 @@ import Foundation
 public struct PFDOptions: Sendable, Equatable {
     public var selectedAltitudeFt: Double?
     public var selectedHeadingDeg: Double?
-    public var vSpeeds: VSpeeds = .sf1Trainer
     public init(selectedAltitudeFt: Double? = nil, selectedHeadingDeg: Double? = nil) {
         self.selectedAltitudeFt = selectedAltitudeFt; self.selectedHeadingDeg = selectedHeadingDeg
     }
@@ -35,6 +34,9 @@ public enum PFD {
         s.kollsmanInHg = clean(d.kollsmanInHg)
         s.flapsFraction = clean(d.flapsFraction)
         s.groundSpeedKt = clean(d.groundSpeedKt)
+        s.power = clean(d.power)
+        s.trim = clean(d.trim)
+        s.gear = d.gear.map(clean)
         return s
     }
 
@@ -79,8 +81,8 @@ public enum PFD {
             b.line(Point2(-half, y), Point2(half, y), width: 2, P.marking)
             if isTen {
                 let s = String(Int(abs(deg)))
-                b.text(s, at: Point2(-half - 22, y - 7), size: 14, weight: 0.16, P.marking)
-                b.text(s, at: Point2(half + 22, y - 7), size: 14, weight: 0.16, P.marking)
+                b.text(s, at: Point2(-half - 28, y - 10), size: 20, weight: 0.16, P.marking)
+                b.text(s, at: Point2(half + 28, y - 10), size: 20, weight: 0.16, P.marking)
             }
         }
         b.restore()
@@ -125,11 +127,12 @@ public enum PFD {
         hsi(&b, d, o, center: Point2(cx, 132), radius: 150)
 
         // Top data strip.
-        b.rect(0, height - 34, width, height, RGBA(hex: 0x111317, alpha: 0.92))
-        b.text("SF-1000", at: Point2(16, height - 24), size: 14, align: .left, P.marking.withAlpha(0.8))
-        b.text(String(format: "GS %3.0fKT", d.groundSpeedKt), at: Point2(cx - 120, height - 24), size: 14, P.marking)
-        b.text(String(format: "FLAPS %2.0f°", d.flapsFraction * 30), at: Point2(cx + 120, height - 24), size: 14, P.marking)
-        b.text(String(format: "RPM %4.0f", d.rpm), at: Point2(width - 16, height - 24), size: 14, align: .right, P.marking)
+        b.rect(0, height - 42, width, height, RGBA(hex: 0x111317, alpha: 0.92))
+        b.text("SF-1000", at: Point2(16, height - 31), size: 20, align: .left, P.marking.withAlpha(0.8))
+        b.text(String(format: "GS %3.0fKT", d.groundSpeedKt), at: Point2(cx - 170, height - 31), size: 20, P.marking)
+        b.text(String(format: "FLAPS %2.0f°", d.flapsDegrees), at: Point2(cx + 170, height - 31), size: 20, P.marking)
+        b.text(d.maxRPM == nil ? String(format: "PWR %3.0f%%", d.power * 100) : String(format: "RPM %4.0f", d.rpm),
+               at: Point2(width - 16, height - 31), size: 20, align: .right, P.marking)
         b.popClip()
         return b.list
     }
@@ -144,10 +147,10 @@ public enum PFD {
             let yy = y + (Double(s) - v) * ppk
             let major = s % 10 == 0
             b.line(Point2(x + w - (major ? 20 : 11), yy), Point2(x + w, yy), width: 2, P.marking)
-            if major && s >= 20 { b.text(String(s), at: Point2(x + w - 28, yy - 8), size: 16, align: .right, weight: 0.15, P.marking) }
+            if major && s >= 20 { b.text(String(s), at: Point2(x + w - 26, yy - 10), size: 20, align: .right, weight: 0.15, P.marking) }
         }
         // V-speed bands on the right edge.
-        let vs = o.vSpeeds
+        let vs = d.speeds
         func band(_ a: Double, _ c: Double, _ x0: Double, _ x1: Double, _ col: RGBA) {
             b.rect(x0, y + (a - v) * ppk, x1, y + (c - v) * ppk, col)
         }
@@ -163,9 +166,9 @@ public enum PFD {
                 Point2(x + w - 14, y + 9), Point2(x + w - 14, y + bh), Point2(x + 6, y + bh)], .black)
         b.stroke([Point2(x + 6, y - bh), Point2(x + w - 14, y - bh), Point2(x + w - 14, y - 9), Point2(x + w - 2, y),
                   Point2(x + w - 14, y + 9), Point2(x + w - 14, y + bh), Point2(x + 6, y + bh), Point2(x + 6, y - bh)], width: 2, P.marking)
-        b.text(String(Int(v.rounded())), at: Point2(x + w - 22, y - 12), size: 24, align: .right, weight: 0.14, P.marking)
+        b.text(String(Int(v.rounded())), at: Point2(x + w - 19, y - 14), size: 28, align: .right, weight: 0.14, P.marking)
         b.rect(x, y + h / 2, x + w, y + h / 2 + 30, RGBA(hex: 0x111317))
-        b.text(String(format: "TAS %.0fKT", d.trueAirspeedKt), at: Point2(x + w / 2, y + h / 2 + 9), size: 12, P.marking)
+        b.text(String(format: "TAS %.0f", d.trueAirspeedKt), at: Point2(x + w / 2, y + h / 2 + 7), size: 15, P.marking)
     }
 
     static func altitudeTape(_ b: inout DrawBuilder, _ d: InstrumentData, _ o: PFDOptions, x: Double, y: Double, height h: Double) {
@@ -178,7 +181,7 @@ public enum PFD {
             let yy = y + (Double(a) - alt) * ppf
             let major = a % 100 == 0
             b.line(Point2(x, yy), Point2(x + (major ? 20 : 9), yy), width: 2, P.marking)
-            if major { b.text(String(a), at: Point2(x + 28, yy - 8), size: 16, align: .left, weight: 0.15, P.marking) }
+            if major { b.text(String(a), at: Point2(x + 26, yy - 9), size: 18, align: .left, weight: 0.15, P.marking) }
         }
         if let sel = o.selectedAltitudeFt {
             let yy = max(y - h / 2, min(y + h / 2, y + (sel - alt) * ppf))
@@ -191,13 +194,14 @@ public enum PFD {
                    Point2(x + w - 4, y - bh), Point2(x + 14, y - bh), Point2(x + 14, y - 9)]
         b.fill(box, .black)
         b.stroke(box + [box[0]], width: 2, P.marking)
-        b.text(String(Int((alt / 10).rounded() * 10)), at: Point2(x + w - 12, y - 11), size: 22, align: .right, weight: 0.14, P.marking)
+        let shown = String(Int((alt / 10).rounded() * 10)), size = shown.count > 4 ? 19.0 : 25
+        b.text(shown, at: Point2(x + w - 10, y - size / 2), size: size, align: .right, weight: 0.14, P.marking)
         if let sel = o.selectedAltitudeFt {
             b.rect(x, y + h / 2, x + w, y + h / 2 + 32, RGBA(hex: 0x111317))
             b.text(String(Int(sel)), at: Point2(x + w / 2, y + h / 2 + 9), size: 16, cyan)
         }
         b.rect(x, y - h / 2 - 32, x + w, y - h / 2, RGBA(hex: 0x111317))
-        b.text(String(format: "%.2fIN", d.kollsmanInHg), at: Point2(x + w / 2, y - h / 2 - 22), size: 14, cyan)
+        b.text(String(format: "%.2fIN", d.kollsmanInHg), at: Point2(x + w / 2, y - h / 2 - 24), size: 16, cyan)
     }
 
     static func vsiScale(_ b: inout DrawBuilder, _ d: InstrumentData, x: Double, y: Double) {
@@ -211,14 +215,14 @@ public enum PFD {
         for v in stride(from: -2_000.0, through: 2_000, by: 500) {
             let major = v.truncatingRemainder(dividingBy: 1_000) == 0
             b.line(Point2(x, pos(v)), Point2(x + (major ? 14 : 8), pos(v)), width: 2, P.marking)
-            if major && v != 0 { b.text(String(Int(abs(v) / 1_000)), at: Point2(x + 26, pos(v) - 6), size: 13, P.marking) }
+            if major && v != 0 { b.text(String(Int(abs(v) / 1_000)), at: Point2(x + 28, pos(v) - 8), size: 16, P.marking) }
         }
         let py = pos(d.verticalSpeedFpm)
-        let box = [Point2(x + 2, py), Point2(x + 12, py + 11), Point2(x + 62, py + 11), Point2(x + 62, py - 11), Point2(x + 12, py - 11)]
+        let box = [Point2(x + 2, py), Point2(x + 12, py + 14), Point2(x + 88, py + 14), Point2(x + 88, py - 14), Point2(x + 12, py - 14)]
         b.fill(box, .black)
         b.stroke(box + [box[0]], width: 1.5, P.marking)
         let shown = Int((d.verticalSpeedFpm / 50).rounded() * 50)
-        b.text(String(shown), at: Point2(x + 58, py - 6), size: 12, align: .right, P.marking)
+        b.text(String(shown), at: Point2(x + 83, py - 8), size: 16, align: .right, P.marking)
     }
 
     static func hsi(_ b: inout DrawBuilder, _ d: InstrumentData, _ o: PFDOptions, center c: Point2, radius r: Double) {
@@ -233,7 +237,7 @@ public enum PFD {
         let names = ["N", "3", "6", "E", "12", "15", "S", "21", "24", "W", "30", "33"]
         for (i, n) in names.enumerated() {
             b.save(); b.rotate(-Double(i) * 30 * .pi / 180)
-            b.text(n, at: Point2(0, r - 40), size: i % 3 == 0 ? 18 : 15, weight: 0.15, P.marking)
+            b.text(n, at: Point2(0, r - 44), size: i % 3 == 0 ? 25 : 20, weight: 0.15, P.marking)
             b.restore()
         }
         if let sel = o.selectedHeadingDeg {
@@ -250,11 +254,11 @@ public enum PFD {
         b.fill([Point2(0, r - 2), Point2(-8, r + 12), Point2(8, r + 12)], P.marking)
         b.restore()
         // Heading readout.
-        let bx = c.x, by = c.y + r + 26
-        b.rect(bx - 34, by - 15, bx + 34, by + 15, .black)
-        b.rectOutline(bx - 34, by - 15, bx + 34, by + 15, width: 2, P.marking)
+        let bx = c.x, by = c.y + r + 32
+        b.rect(bx - 48, by - 20, bx + 48, by + 20, .black)
+        b.rectOutline(bx - 48, by - 20, bx + 48, by + 20, width: 2, P.marking)
         var h = Int(d.headingDeg.rounded()) % 360
         if h == 0 { h = 360 }
-        b.text(String(format: "%03d°", h), at: Point2(bx, by - 8), size: 16, weight: 0.15, P.marking)
+        b.text(String(format: "%03d°", h), at: Point2(bx, by - 12), size: 24, weight: 0.15, P.marking)
     }
 }

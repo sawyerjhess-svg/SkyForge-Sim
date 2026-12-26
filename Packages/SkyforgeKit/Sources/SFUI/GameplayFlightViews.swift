@@ -18,22 +18,22 @@ struct WeaponButtons: View {
                     Button(firing ? "Cannon: firing" : "Cannon") {
                         firing.toggle(); controller.fireHeld = firing
                     }
-                    .buttonStyle(.borderedProminent).tint(firing ? .red : .gray)
+                    .buttonStyle(FlightPillButtonStyle(active: firing))
                     if hasMissiles {
-                        Button("Missile") { controller.launchMissile() }.buttonStyle(.bordered)
+                        Button("Missile") { controller.launchMissile() }.buttonStyle(FlightPillButtonStyle())
                     }
                     if hasRadarMissiles {
-                        Button("Radar missile") { controller.launchRadarMissile() }.buttonStyle(.bordered)
+                        Button("Radar missile") { controller.launchRadarMissile() }.buttonStyle(FlightPillButtonStyle())
                     }
-                    Button("Next target") { controller.cycleTarget() }.buttonStyle(.bordered)
+                    Button("Next target") { controller.cycleTarget() }.buttonStyle(FlightPillButtonStyle())
                 }
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
-                    Button("Radar") { controller.cycleRadar() }.buttonStyle(.bordered)
-                    Button("Lock") { controller.lockRadarTarget() }.buttonStyle(.bordered)
-                    Button("Flare") { controller.deployFlare() }.buttonStyle(.bordered)
-                    Button("Chaff") { controller.deployChaff() }.buttonStyle(.bordered)
+                    Button("Radar") { controller.cycleRadar() }.buttonStyle(FlightPillButtonStyle())
+                    Button("Lock") { controller.lockRadarTarget() }.buttonStyle(FlightPillButtonStyle())
+                    Button("Flare") { controller.deployFlare() }.buttonStyle(FlightPillButtonStyle())
+                    Button("Chaff") { controller.deployChaff() }.buttonStyle(FlightPillButtonStyle())
                 }
             }
         }

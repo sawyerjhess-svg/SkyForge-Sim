@@ -461,7 +461,7 @@ public struct QuickFlightSession: Sendable {
     public private(set) var inputs = ControlInputs()
     public private(set) var instruments = InstrumentSystem()
     public var mapper = InputMapper(profiles: [.defaults, .touchDefaults, .keyboardMouseDefaults])
-    /// Mouse-look offsets for the chase camera (radians, and a fraction of view pitch). Decay to forward when released.
+    /// Mouse-look offsets for the chase and cockpit cameras (radians; the chase camera uses pitch as a fraction of view pitch). Decay to forward when released.
     public var lookYaw = 0.0
     public var lookPitch = 0.0
 
@@ -530,9 +530,14 @@ public struct QuickFlightSession: Sendable {
             inputs = trim.inputs
         }
         gearActuator = GearActuator(position: inputs.gear)
+        instruments.data.maxFlapsDeg = aircraft.flapMax * 180 / .pi
+        instruments.data.maxRPM = aircraft.propulsion?.kind == .turbojet ? nil : aircraft.maxRPM
+        instruments.data.gear = aircraft.retractableGear ? inputs.gear : nil
     }
 
     public var data: InstrumentData { instruments.data }
+    /// Speeds marked on the airspeed instruments.
+    public mutating func setSpeeds(_ v: VSpeeds) { instruments.data.speeds = v }
     /// Aircraft position in world coordinates (x east, y north, z up).
     public var positionENU: SIMD3<Double> { SIMD3(state.positionNED.y, state.positionNED.x, -state.positionNED.z) }
     /// Columns of the body (x fwd, y right, z down) → world ENU rotation.
@@ -599,6 +604,7 @@ public struct QuickFlightSession: Sendable {
         let rho = ISA.state(geometricAltitude: state.altitude).density
         instruments.update(state: state, outputs: o, environment: environment, inputs: applied,
                            rpm: PropellerRPM.rpm(throttle: applied.throttle, trueAirspeed: o.trueAirspeed, density: rho, config: aircraft), dt: Self.dt)
+        instruments.data.trim = elevatorTrim
         let vBefore = state.velocityNED.z
         state = model.step(state, inputs: applied, environment: environment, dt: Self.dt)
         time += Self.dt
