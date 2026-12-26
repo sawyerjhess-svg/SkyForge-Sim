@@ -208,3 +208,22 @@ import SFPreview
                                                          width: 320, height: 200))
     }
 }
+
+@Suite struct FlightReadoutTests {
+    @Test func stripShowsTheKeyNumbersInOrder() {
+        var d = InstrumentData()
+        d.indicatedAirspeedKt = 89.6; d.headingDeg = 359.7; d.indicatedAltitudeFt = 2_346; d.verticalSpeedFpm = 512; d.groundSpeedKt = 94.2
+        let strip = FlightReadout.strip(d)
+        #expect(strip.map(\.label) == ["SPEED", "HEADING", "ALTITUDE", "CLIMB", "GROUND"])
+        #expect(strip.map(\.value) == ["90", "360", "2350", "+500", "94"])
+        d.headingDeg = 7; d.verticalSpeedFpm = -20
+        #expect(FlightReadout.strip(d)[1].value == "007")
+        #expect(FlightReadout.strip(d)[3].value == "0")
+    }
+
+    @Test func badReadingsDoNotTrap() {
+        var d = InstrumentData()
+        d.indicatedAirspeedKt = .nan; d.headingDeg = -.infinity; d.indicatedAltitudeFt = .infinity
+        #expect(FlightReadout.strip(d).map(\.value) == ["0", "360", "0", "0", "0"])
+    }
+}

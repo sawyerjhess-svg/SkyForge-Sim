@@ -1,6 +1,6 @@
 // SKYFORGE — Apache-2.0
 // Quick Flight screen: Metal world (sky, terrain, SkyWorld objects, aircraft), the SF-1 Trainer
-// flight model at 120 Hz, touch/keyboard/gamepad input and a compact SF-1000 PFD overlay.
+// flight model at 120 Hz, touch/keyboard/gamepad input and a strip of key flight numbers.
 #if canImport(SwiftUI) && canImport(MetalKit)
 import SwiftUI
 import MetalKit
@@ -94,7 +94,13 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     @Published var hud = InstrumentData()
     @Published var crashed = false
     /// In-cockpit view (3D panel with a live SF-1000 PFD) instead of the chase camera.
-    @Published var cockpit = false
+    @Published var cockpit = false {
+        didSet { if cockpit != oldValue { headLook = HeadLook(); lookingAway = false } }
+    }
+    /// Where the pilot is looking in the cockpit view, from drags on the screen.
+    private var headLook = HeadLook()
+    /// True when the head is turned from the default cockpit view, so the screen offers a way back.
+    @Published private(set) var lookingAway = false
     /// Time of day the player chose: sets the sun, sky, stars and exposure together.
     @Published var timeOfDay: FlightTimeOfDay = .day {
         didSet { if timeOfDay != oldValue { renderer?.setLighting(lightingForTimeOfDay()) } }
@@ -275,6 +281,11 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     func deployChaff() { chaffRequested = true }
     func pinchChase(scale: Double) { chaseControl.pinch(scale: scale) }
     func dragChase(points: Double) { chaseControl.drag(points: points) }
+
+    func dragHead(dx: Double, dy: Double, viewHeight: Double) {
+        headLook.drag(dx: dx, dy: dy, viewHeight: viewHeight, verticalFOVDegrees: Cockpit.verticalFOVDegrees)
+    }
+    func recentreHead() { headLook.recentre() }
 
     func attach(_ view: MTKView) {
         guard let device = view.device ?? MTLCreateSystemDefaultDevice() else { status = .failed("No Metal device."); return }
@@ -465,8 +476,10 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         let camera: WorldCamera
         r.cockpitView = cockpit
         if cockpit {
-            let ck = session.cockpitCamera()
-            camera = WorldCamera(position: ck.position, target: ck.target, verticalFOVDeg: 62, up: ck.up, near: 0.05)
+            headLook.step(dt: dt)
+            if lookingAway == headLook.isCentred { lookingAway.toggle() }
+            let ck = session.cockpitCamera(look: headLook)
+            camera = WorldCamera(position: ck.position, target: ck.target, verticalFOVDeg: Cockpit.verticalFOVDegrees, up: ck.up, near: 0.05)
             if hudCounter % 4 == 0 { refreshCockpitPFD() }
         } else {
             let cam = session.chaseCamera(distance: chaseControl.distance, orbit: chaseControl.orbit)
@@ -738,6 +751,12 @@ public struct QuickFlightView: View {
             .dynamicTypeSize(Self.dynamicType(forTextScale: settings.accessibility.textScale))
             .onAppear { startMemoryMonitor() }
             .onDisappear { memoryMonitor.stop() }
+            .task(id: NotesTrigger(notes: controller.attribution, flying: controller.status == .ready)) {
+                showNotes = true
+                guard controller.status == .ready else { return }
+                try? await Task.sleep(for: .seconds(Self.notesSeconds))
+                if !Task.isCancelled { showNotes = false }
+            }
     }
 
     /// System memory pressure steps the quality ladder down and trims caches. Never fatal; the warning path is only a hint.
@@ -764,44 +783,69 @@ public struct QuickFlightView: View {
         }
     }
 
+    /// Map credits, flight messages and (on a Mac) the key list. They show for a while after each new message, then
+    /// clear the view. The menu brings them back.
+    @State private var showNotes = true
+    private static let notesSeconds = 10.0
+    private struct NotesTrigger: Equatable { var notes: [String]; var flying: Bool }
+
+    private var topBar: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Button { dismiss() } label: { FlightIcon(symbol: "xmark") }
+                .accessibilityLabel("Close")
+            Spacer(minLength: 0)
+            if settings.hud.showHUD {
+                FlightInfoStrip(data: controller.hud, scale: settings.hud.instrumentScale,
+                                highContrast: settings.accessibility.highContrastHUD)
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
+            }
+            if controller.cockpit && controller.lookingAway {
+                Button { controller.recentreHead() } label: { FlightIcon(symbol: "dot.viewfinder") }
+                    .accessibilityLabel("Look forward")
+            }
+            Button { controller.cockpit.toggle() } label: { FlightIcon(symbol: controller.cockpit ? "airplane" : "eye") }
+                .accessibilityLabel(controller.cockpit ? "Chase view" : "Cockpit view")
+            flightMenu
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal)
+        .padding(.top, 8)
+    }
+
+    private var flightMenu: some View {
+        Menu {
+            Section("Restart") {
+                Button("On the runway") { controller.restart(.runway) }
+                Button("On a 3° final") { controller.restart(.final) }
+            }
+            Picker("Time of day", selection: $controller.timeOfDay) {
+                ForEach(FlightTimeOfDay.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.menu)
+            if controller.tower != nil {
+                Toggle("Tower voice", isOn: $controller.atcVoice)
+            }
+            Toggle("Map credits and notes", isOn: $showNotes)
+        } label: {
+            FlightIcon(symbol: "ellipsis")
+        }
+        .accessibilityLabel("Flight menu")
+    }
+
     private var flightScreen: some View {
         ZStack {
             QuickFlightMetalView(controller: controller).ignoresSafeArea()
             #if os(iOS)
-            CameraGestureSurface(onPinch: { controller.pinchChase(scale: $0) },
+            CameraGestureSurface(inCockpit: controller.cockpit,
+                                 onLook: { controller.dragHead(dx: $0, dy: $1, viewHeight: $2) },
+                                 onPinch: { controller.pinchChase(scale: $0) },
                                  onDrag: { controller.dragChase(points: $0) },
                                  onDoubleTap: { controller.cockpit.toggle() })
                 .ignoresSafeArea()
             #endif
             VStack {
-                HStack(alignment: .top) {
-                    Button("Close") { dismiss() }.buttonStyle(.borderedProminent)
-                    Menu("Restart") {
-                        Button("On the runway") { controller.restart(.runway) }
-                        Button("On a 3° final") { controller.restart(.final) }
-                    }
-                    .buttonStyle(.bordered)
-                    Menu("Time: \(controller.timeOfDay.label)") {
-                        ForEach(FlightTimeOfDay.allCases, id: \.self) { t in
-                            Button(t.label) { controller.timeOfDay = t }
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    Button(controller.cockpit ? "Chase view" : "Cockpit view") { controller.cockpit.toggle() }
-                        .buttonStyle(.bordered)
-                    if controller.tower != nil {
-                        Button(controller.atcVoice ? "Tower voice on" : "Tower voice off") { controller.atcVoice.toggle() }
-                            .buttonStyle(.bordered)
-                    }
-                    Spacer()
-                    if !controller.cockpit && settings.hud.showHUD {
-                        InstrumentCanvas(PFD.draw(controller.hud, options: PFDOptions()))
-                            .frame(maxWidth: 360 * settings.hud.instrumentScale)
-                            .background(.black.opacity(settings.accessibility.highContrastHUD ? 0.9 : 0))
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-                }
-                .padding()
+                topBar
                 if let hud = controller.gameplayHUD {
                     HStack(alignment: .top) {
                         MissionHUDView(hud: hud).frame(maxWidth: 380)
@@ -815,7 +859,7 @@ public struct QuickFlightView: View {
                         Text("Read back the clearance:").font(.caption2).foregroundStyle(Color.white.opacity(0.8))
                         ForEach(Array(prompt.options.enumerated()), id: \.offset) { index, option in
                             Button(option) { controller.answerTower(choice: index) }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(FlightPillButtonStyle())
                         }
                     }
                     .padding(8)
@@ -845,16 +889,19 @@ public struct QuickFlightView: View {
                         .frame(maxWidth: 420, alignment: .leading)
                         .padding(.horizontal)
                 }
-                if !controller.attribution.isEmpty {
+                if showNotes && !controller.attribution.isEmpty {
                     Text(controller.attribution.joined(separator: " · "))
                         .font(.caption2).padding(6).background(.black.opacity(0.45)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 #if os(iOS)
-                TouchFlightControls(layout: controller.touchLayout, trim: controller.trim, flightID: controller.flightID) { controller.touch = $0 }
+                TouchFlightControls(layout: controller.touchLayout, trim: controller.trim, flapsDegrees: controller.hud.flapsDegrees,
+                                    flightID: controller.flightID) { controller.touch = $0 }
                 #else
-                Text("W/S pitch · A/D roll · Q/E rudder · gamepad right trigger throttle · F/Shift+F flaps · B or left trigger brakes · ] [ or shoulder buttons trim")
-                    .font(.caption).padding(8).background(.black.opacity(0.4)).foregroundStyle(.white)
+                if showNotes {
+                    Text("W/S pitch · A/D roll · Q/E rudder · gamepad right trigger throttle · F/Shift+F flaps · B or left trigger brakes · ] [ or shoulder buttons trim")
+                        .font(.caption).padding(8).background(.black.opacity(0.4)).foregroundStyle(.white)
+                }
                 #endif
             }
             switch controller.status {

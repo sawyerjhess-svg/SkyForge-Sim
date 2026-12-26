@@ -87,7 +87,7 @@ public enum TutorialLesson: String, CaseIterable, Sendable, Identifiable {
         case .controls:
             "Phone or tablet: tilt the device to steer, slide the throttle to add power, hold Brake to stop. Keyboard: W and S move the nose down and up, A and D roll, Q and E yaw, F lowers flaps, B brakes. Tap Got it when you are ready."
         case .instruments:
-            "Airspeed is on the left, altitude on the right, heading along the bottom. Tap Got it once you have found all three."
+            "The strip along the top shows your airspeed, heading and altitude. Tap Got it once you have found all three."
         case .throttle:
             "Add power slowly. Watch the airspeed build while you roll on the runway."
         case .taxi:
@@ -99,11 +99,11 @@ public enum TutorialLesson: String, CaseIterable, Sendable, Identifiable {
         case .turn:
             "Roll into a turn of about 30 degrees, then roll wings level."
         case .trim:
-            "Fly level at 90 knots. If you have to keep holding the nose up or down, tap Trim up or Trim down (] or [ on a keyboard) until the plane holds level by itself."
+            "Fly level at 90 knots. If you have to keep holding the nose up or down, tap the up or down arrow on Trim (] or [ on a keyboard) until the plane holds level by itself."
         case .pattern:
             "Turn to face the runway's reverse direction and fly the downwind leg about 1,000 feet up."
         case .approach:
-            "Pull the throttle back, lower the flaps halfway (Flaps down, or F on a keyboard), and descend at 65 to 80 knots."
+            "Pull the throttle back, lower the flaps halfway (the down arrow on Flaps, or F on a keyboard), and descend at 65 to 80 knots."
         case .landing:
             "Flare just above the runway, hold the nose up, and let the main wheels touch first."
         }
@@ -113,7 +113,7 @@ public enum TutorialLesson: String, CaseIterable, Sendable, Identifiable {
     public var hints: [String] {
         switch self {
         case .controls: ["Nothing to fly yet. Tap Got it to continue."]
-        case .instruments: ["Look at the three gauges on the panel, then tap Got it."]
+        case .instruments: ["Look for Speed, Heading and Altitude at the top of the screen, then tap Got it."]
         case .throttle: ["Slide the throttle up a little at a time.", "Airspeed should climb past 15 knots on the runway."]
         case .taxi: ["Slide the rudder bar gently left or right.", "Slow down if the runway seems to blur past."]
         case .takeoff: ["Full power, keep the wings level with small movements.", "Ease the nose up near 60 knots."]

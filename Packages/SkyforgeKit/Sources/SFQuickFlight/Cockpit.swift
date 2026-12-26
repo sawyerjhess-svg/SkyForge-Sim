@@ -4,13 +4,15 @@
 // The exterior airframe is drawn too (back faces discarded) so the cowling, wings and struts show.
 import Foundation
 import SFPreview
+import SFInput
 
 public enum Cockpit {
     /// Pilot eye point, left seat (body axes: x forward, y right, z down; origin at the CG).
     public static let eye = SIMD3<Double>(0.22, -0.26, -0.80)
-    /// 7° (was 5°): the yoke tops and the lower panel come into the frame, as a trainer's left-seat view is
-    /// usually framed (art round 32: everything below the gauges sat outside the 55° view).
-    public static let lookDown = 7.0 * Double.pi / 180
+    /// Default view, below the horizon. 14° puts the whole flight display and the gauges in the frame with the
+    /// horizon in the upper third (7° left the display against the bottom edge).
+    public static let lookDown = 14.0 * Double.pi / 180
+    public static let verticalFOVDegrees = 62.0
 
     static let panelX = 1.12, panelTop = -0.40, panelBottom = 0.06, halfWidth = 0.54
     static let screenTilt = 12.0 * Double.pi / 180
@@ -404,11 +406,14 @@ public enum Cockpit {
 
 extension QuickFlightSession {
     /// In-cockpit camera: eye position, a look-at target and the up vector (banks with the aircraft).
-    public func cockpitCamera() -> (position: SIMD3<Double>, target: SIMD3<Double>, up: SIMD3<Double>) {
+    /// `look` turns the pilot's head from the default view; mouse-look adds to it.
+    public func cockpitCamera(look: HeadLook = HeadLook()) -> (position: SIMD3<Double>, target: SIMD3<Double>, up: SIMD3<Double>) {
         let c = bodyToENUColumns
         func toENU(_ b: SIMD3<Double>) -> SIMD3<Double> { c.0 * b.x + c.1 * b.y + c.2 * b.z }
         let eye = positionENU + toENU(Cockpit.eye)
-        let fwd = toENU(SIMD3(cos(Cockpit.lookDown), 0, sin(Cockpit.lookDown)))
-        return (eye, eye + fwd * 50, toENU(SIMD3(-sin(Cockpit.lookDown), 0, cos(Cockpit.lookDown)) * -1))
+        let yaw = min(HeadLook.maxYaw, max(-HeadLook.maxYaw, look.yaw + lookYaw))
+        let down = Cockpit.lookDown - min(HeadLook.maxUp, max(-HeadLook.maxDown, look.pitch + lookPitch))
+        let fwd = toENU(SIMD3(cos(down) * cos(yaw), cos(down) * sin(yaw), sin(down)))
+        return (eye, eye + fwd * 50, toENU(SIMD3(sin(down) * cos(yaw), sin(down) * sin(yaw), -cos(down))))
     }
 }

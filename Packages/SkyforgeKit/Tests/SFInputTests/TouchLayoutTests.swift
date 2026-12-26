@@ -73,4 +73,38 @@ import Foundation
         cam.drag(points: 2 * Double.pi / 0.008)
         #expect(abs(cam.orbit - 0.08) < 1e-6)
     }
+
+    @Test func headLookFollowsTheFingerAndStops() {
+        var look = HeadLook()
+        #expect(look.isCentred)
+        // The scene moves with the finger: drag left to look right, drag down to look up.
+        look.drag(dx: -100, dy: 50, viewHeight: 390, verticalFOVDegrees: 62)
+        #expect(look.yaw > 0.25 && look.yaw < 0.35)
+        #expect(look.pitch > 0.12 && look.pitch < 0.18)
+        #expect(!look.isCentred)
+        let held = look
+        look.step(dt: 1)
+        #expect(look == held, "the head stays where it was left")
+        look.drag(dx: -1e6, dy: -1e6, viewHeight: 390, verticalFOVDegrees: 62)
+        #expect(look.yaw == HeadLook.maxYaw && look.pitch == -HeadLook.maxDown)
+        look.drag(dx: .nan, dy: 0, viewHeight: 390, verticalFOVDegrees: 62)
+        look.drag(dx: 5, dy: 5, viewHeight: 0, verticalFOVDegrees: 62)
+        #expect(look.yaw == HeadLook.maxYaw && look.pitch == -HeadLook.maxDown)
+    }
+
+    @Test func recentreEasesTheHeadBackAndADragStopsIt() {
+        var look = HeadLook()
+        look.drag(dx: -200, dy: 0, viewHeight: 390, verticalFOVDegrees: 62)
+        let start = look.yaw
+        look.recentre()
+        look.step(dt: 1.0 / 60)
+        #expect(look.yaw < start && look.yaw > 0)
+        look.drag(dx: 0, dy: 0, viewHeight: 390, verticalFOVDegrees: 62)
+        let stopped = look
+        look.step(dt: 1)
+        #expect(look == stopped)
+        look.recentre()
+        for _ in 0..<60 { look.step(dt: 1.0 / 60) }
+        #expect(look == HeadLook())
+    }
 }

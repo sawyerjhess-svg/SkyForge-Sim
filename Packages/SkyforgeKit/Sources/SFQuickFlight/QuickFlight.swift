@@ -461,7 +461,7 @@ public struct QuickFlightSession: Sendable {
     public private(set) var inputs = ControlInputs()
     public private(set) var instruments = InstrumentSystem()
     public var mapper = InputMapper(profiles: [.defaults, .touchDefaults, .keyboardMouseDefaults])
-    /// Mouse-look offsets for the chase camera (radians, and a fraction of view pitch). Decay to forward when released.
+    /// Mouse-look offsets for the chase and cockpit cameras (radians; the chase camera uses pitch as a fraction of view pitch). Decay to forward when released.
     public var lookYaw = 0.0
     public var lookPitch = 0.0
 

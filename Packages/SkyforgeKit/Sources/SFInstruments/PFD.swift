@@ -128,7 +128,7 @@ public enum PFD {
         b.rect(0, height - 34, width, height, RGBA(hex: 0x111317, alpha: 0.92))
         b.text("SF-1000", at: Point2(16, height - 24), size: 14, align: .left, P.marking.withAlpha(0.8))
         b.text(String(format: "GS %3.0fKT", d.groundSpeedKt), at: Point2(cx - 120, height - 24), size: 14, P.marking)
-        b.text(String(format: "FLAPS %2.0f°", d.flapsFraction * 30), at: Point2(cx + 120, height - 24), size: 14, P.marking)
+        b.text(String(format: "FLAPS %2.0f°", d.flapsDegrees), at: Point2(cx + 120, height - 24), size: 14, P.marking)
         b.text(String(format: "RPM %4.0f", d.rpm), at: Point2(width - 16, height - 24), size: 14, align: .right, P.marking)
         b.popClip()
         return b.list

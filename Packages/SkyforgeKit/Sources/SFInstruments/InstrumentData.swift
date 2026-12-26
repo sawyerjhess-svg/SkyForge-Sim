@@ -22,6 +22,9 @@ public struct InstrumentData: Sendable, Equatable {
     public var flapsFraction: Double = 0
     public var groundSpeedKt: Double = 0
     public init() {}
+
+    /// Flap angle as the displays show it.
+    public var flapsDegrees: Double { flapsFraction * 30 }
 }
 
 /// Speed limits drawn on the ASI arcs and the PFD speed tape (KIAS).
