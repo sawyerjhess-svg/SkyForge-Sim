@@ -89,6 +89,10 @@ public struct AircraftConfig: Sendable, Codable, Equatable {
     public var stall: StallBehavior = .neutral
     /// When true, `ControlInputs.gear` extends/retracts the gear (contact and drag follow it).
     public var retractableGear: Bool = false
+    /// Down travel as a fraction of up travel, for the drawn surfaces (1 = symmetric; `aileronMax` and
+    /// `elevatorMax` are the up travel). The aerodynamics use one linear range.
+    public var aileronDownRatio: Double = 1
+    public var elevatorDownRatio: Double = 1
 
     public var aspectRatio: Double { wingSpan * wingSpan / wingArea }
 
