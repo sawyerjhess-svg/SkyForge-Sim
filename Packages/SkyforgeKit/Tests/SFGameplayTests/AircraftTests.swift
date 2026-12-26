@@ -80,8 +80,10 @@ import SFFlightModel
     @Test func airspeedMarkingsMatchTheLimitsThatAreEnforced() {
         for a in AircraftCatalog.all {
             let v = a.vSpeeds, kt = 1 / 0.514_444
-            #expect(abs(v.vne - a.limits.vne * kt) < 1, "\(a.name) red line")
-            #expect(abs(v.vfe - a.limits.vfe * kt) < 1, "\(a.name) flap limit")
+            // The markings are indicated speeds, the limits calibrated ones.
+            func marked(_ ms: Double, flaps: Double) -> Double { a.config.airspeedCalibration?.indicated(calibratedKt: ms * kt, flaps: flaps) ?? ms * kt }
+            #expect(abs(v.vne - marked(a.limits.vne, flaps: 0)) < 1, "\(a.name) red line")
+            #expect(abs(v.vfe - marked(a.limits.vfe, flaps: 1)) < 1, "\(a.name) flap limit")
             #expect(v.vso < v.vs1 && v.vs1 < v.vno && v.vno <= v.vne)
         }
     }

@@ -1815,12 +1815,11 @@ public final class WorldRenderer {
                 enc.setDepthStencilState(depthState)
             }
             if let pdisc = propDisc {
-                u.cameraPos.w = 0
+                var pd = SIMD4<Float>(0, -0.05, 0.95, 2.99)
+                enc.setFragmentBytes(&pd, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
                 u.fogParams.y = propellerStillness
                 u.fogParams.z = propellerAngle
                 defer { u.fogParams.y = 0; u.fogParams.z = 0 }
-                var pd = SIMD4<Float>(0, -0.05, 0.95, 2.99)
-                enc.setFragmentBytes(&pd, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
                 enc.setRenderPipelineState(propPipeline)
                 enc.setDepthStencilState(propDepthState)
                 enc.setVertexBuffer(pdisc.buffer, offset: 0, index: 0)

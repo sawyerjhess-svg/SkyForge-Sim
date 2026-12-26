@@ -29,9 +29,9 @@ public enum Seminole {
 
     /// Flap notches (deg) [M] as a fraction of the 40 degree travel.
     public static let flapNotches = [0.0, 10.0, 25.0, 40.0]
-    /// How far the airspeed indicator reads low near the stall (kt): an estimate that puts the model's stall, 58 KCAS with
-    /// full flaps, at the published 55 KIAS.
-    public static let slowSpeedError = 4.0
+    /// The airspeed indicator reads low near the stall: an estimate that puts the model's stall, 58 KCAS with full flaps,
+    /// close to the published 55 KIAS. The error is gone by 95 kt.
+    public static let airspeedCalibration = AirspeedCalibration(flapsUp: [SIMD2(60, 56), SIMD2(95, 95)], flapsFull: [SIMD2(60, 56), SIMD2(95, 95)])
     /// Seconds for the hydraulic gear to travel (estimate).
     public static let gearTravelTime = 6.5
     /// The gear warning sounds below this manifold pressure with the gear up [M].
@@ -87,6 +87,7 @@ public enum Seminole {
             stall: StallBehavior(autorotation: 1.2, wingDropGain: 0.10, noseDrop: 0.12, spinYawReversal: 0.9),
             retractableGear: true)
         c.flapDetents = flapNotches.map { $0 / 40 }
+        c.airspeedCalibration = airspeedCalibration
         return c
     }()
 }

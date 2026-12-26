@@ -87,6 +87,36 @@ public struct MeshKit: Sendable {
         }
     }
 
+    /// A grid of points as one smooth sheet, for shapes that wrap round an edge (wing skins). The side that faces away
+    /// from the rows' centres is outward for most of the grid; `flipped` turns it over.
+    public mutating func sheet(_ g: [[V]], flipped: Bool = false) {
+        let rows = g.count, cols = g.first?.count ?? 0
+        guard rows >= 2, cols >= 2 else { return }
+        let centre = g.map { r in r.reduce(V.zero, +) / Double(cols) }
+        var n = [[V]](repeating: [V](repeating: .zero, count: cols), count: rows)
+        var vote = 0.0
+        for i in 0..<rows {
+            for j in 0..<cols {
+                let v = Self.cross(g[min(i + 1, rows - 1)][j] - g[max(i - 1, 0)][j], g[i][min(j + 1, cols - 1)] - g[i][max(j - 1, 0)])
+                vote += Self.dot(v, g[i][j] - centre[i])
+                n[i][j] = v
+            }
+        }
+        let sign = (vote < 0) != flipped ? -1.0 : 1.0
+        for i in 0..<rows { for j in 0..<cols { n[i][j] = Self.length(n[i][j]) > 1e-14 ? Self.unit(n[i][j]) * sign : V(0, 0, 1) } }
+        for i in 0..<(rows - 1) {
+            for j in 0..<(cols - 1) {
+                triangle(g[i][j], g[i][j + 1], g[i + 1][j + 1], n[i][j], n[i][j + 1], n[i + 1][j + 1])
+                triangle(g[i][j], g[i + 1][j + 1], g[i + 1][j], n[i][j], n[i + 1][j + 1], n[i + 1][j])
+            }
+        }
+    }
+
+    /// The wall of an opening: a strip from a cut edge along `depth`, facing `toward` (a direction for each point).
+    public mutating func reveal(_ edge: [CutSegment], depth: (V, V) -> V, toward: (V) -> V) {
+        for e in edge { quad(e.a, e.b, e.b + depth(e.b, e.nb), e.a + depth(e.a, e.na), toward: toward((e.a + e.b) / 2)) }
+    }
+
     /// Flat cap over a ring of points (fan from the centre).
     public mutating func cap(_ r: [V], toward: V) {
         let c = r.reduce(V.zero, +) / Double(max(r.count, 1)), n = Self.unit(toward)
@@ -214,6 +244,24 @@ public struct MeshKit: Sendable {
         }
     }
 
+    /// Strokes laid on a curved surface: `at` maps a point of the drawing to a surface point and its normal.
+    public mutating func strokes(_ lines: [[SIMD2<Double>]], width: Double, step: Double = 0.03, at: (SIMD2<Double>) -> (V, V)) {
+        for l in lines where l.count >= 2 {
+            for i in 0..<(l.count - 1) {
+                let a = l[i], b = l[i + 1], d = b - a, len = (d * d).sum().squareRoot()
+                guard len > 1e-9 else { continue }
+                let t = d / len * (width / 2), s = SIMD2(-t.y, t.x), p = a - t, q = b + t
+                let n = max(1, Int(((len + width) / step).rounded(.up)))
+                for k in 0..<n {
+                    let u = p + (q - p) * (Double(k) / Double(n)), v = p + (q - p) * (Double(k + 1) / Double(n))
+                    let c = [u + s, v + s, v - s, u - s].map(at)
+                    triangle(c[0].0, c[1].0, c[2].0, c[0].1, c[1].1, c[2].1)
+                    triangle(c[0].0, c[2].0, c[3].0, c[0].1, c[2].1, c[3].1)
+                }
+            }
+        }
+    }
+
     public mutating func add(_ s: TriangleSoup) { soup.append(s) }
     public mutating func add(_ s: TriangleSoup, _ t: RigTransform) { soup.append(s.transformed(t)) }
 }
@@ -272,6 +320,14 @@ extension TriangleSoup {
         if let field { s.vertexField = [Float](repeating: field, count: 3 * triangleCount) }
         return s
     }
+    /// A thin line of `width` along f = 0, on the side where f ≥ 0 (panel seams, door gaps).
+    public func seam(_ c: SIMD3<Float>, width: Double, along f: (SIMD3<Double>, SIMD3<Double>) -> Double) -> TriangleSoup {
+        let r = split(f), q = r.outside.split { p, n in f(p, n) - width }
+        var out = r.inside
+        out.append(q.outside); out.append(q.inside.painted(c))
+        return out
+    }
+
     /// Paints the region where f < 0, cutting triangles so the edge is exact.
     public func painting(_ c: SIMD3<Float>, material m: Material? = nil, field: Float? = nil, where f: (SIMD3<Double>, SIMD3<Double>) -> Double) -> TriangleSoup {
         let r = split(f)
@@ -281,7 +337,11 @@ extension TriangleSoup {
     }
 }
 
-public struct CutSegment: Sendable { public var a: SIMD3<Double>, b: SIMD3<Double>, na: SIMD3<Double>, nb: SIMD3<Double> }
+/// A piece of a cut line with the surface normals at its ends.
+public struct CutSegment: Sendable {
+    public var a: SIMD3<Double>, b: SIMD3<Double>, na: SIMD3<Double>, nb: SIMD3<Double>
+    public init(a: SIMD3<Double>, b: SIMD3<Double>, na: SIMD3<Double>, nb: SIMD3<Double>) { self.a = a; self.b = b; self.na = na; self.nb = nb }
+}
 
 struct CutVertex {
     var p: SIMD3<Double>, n: SIMD3<Float>, c: SIMD3<Float>, f: Float
@@ -291,5 +351,39 @@ struct CutVertex {
         let l = (n * n).sum().squareRoot()
         n = l > 1e-6 ? n / l : a.n
         return CutVertex(p: a.p + (b.p - a.p) * t, n: n, c: a.c + (b.c - a.c) * u, f: a.f + (b.f - a.f) * u)
+    }
+}
+
+/// Signed distances in a plane (negative inside), for cutting and painting.
+public enum Shape2D {
+    /// A polygon with corners rounded to radius `r`.
+    public static func polygon(_ pts: [SIMD2<Double>], round r: Double = 0, _ p: SIMD2<Double>) -> Double {
+        // Shrink by r (offset every edge inwards), then grow the distance back.
+        let c = pts.reduce(SIMD2<Double>.zero, +) / Double(max(pts.count, 1)), n = pts.count
+        var lines: [(SIMD2<Double>, SIMD2<Double>)] = []
+        for i in 0..<n {
+            let d = pts[(i + 1) % n] - pts[i], l = (d * d).sum().squareRoot()
+            var m = SIMD2(d.y, -d.x) / max(l, 1e-12)
+            if ((c - pts[i]) * m).sum() > 0 { m = -m }
+            lines.append((pts[i] - m * r, m))
+        }
+        var q: [SIMD2<Double>] = []
+        for i in 0..<n {
+            let (a, m) = lines[(i + n - 1) % n], (b, k) = lines[i]
+            let det = m.x * k.y - m.y * k.x, da = (a * m).sum(), db = (b * k).sum()
+            q.append(abs(det) < 1e-9 ? b : SIMD2(da * k.y - db * m.y, m.x * db - k.x * da) / det)
+        }
+        var best = Double.infinity, inside = true
+        for i in 0..<n {
+            let a = q[i], e = q[(i + 1) % n] - a, w = p - a
+            let t = min(1, max(0, (w * e).sum() / max((e * e).sum(), 1e-12))), d = w - e * t
+            best = min(best, (d * d).sum())
+            if ((p - lines[i].0) * lines[i].1).sum() > 0 { inside = false }
+        }
+        return best.squareRoot() * (inside ? -1 : 1) - r
+    }
+    public static func ellipse(_ p: SIMD2<Double>, _ c: SIMD2<Double>, _ r: SIMD2<Double>) -> Double {
+        let q = (p - c) / r
+        return ((q * q).sum().squareRoot() - 1) * min(r.x, r.y)
     }
 }

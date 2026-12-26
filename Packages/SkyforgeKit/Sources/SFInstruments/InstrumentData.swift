@@ -89,8 +89,8 @@ public struct InstrumentSystem: Sendable {
     /// Blocked static port freezes altimeter and VSI; blocked pitot (with drain) reads zero.
     public var staticBlocked = false
     public var pitotBlocked = false
-    /// How far (kt) the airspeed indicator reads low near the stall, fading to nothing by 95 kt.
-    public var slowSpeedError = 0.0
+    /// The aircraft's own airspeed error; nil reads calibrated airspeed.
+    public var airspeedCalibration: AirspeedCalibration?
 
     private var vsiState: Double = 0
     private var asiState: Double = 0
@@ -122,8 +122,8 @@ public struct InstrumentSystem: Sendable {
         let indAltFt = indAltM / Units.feetToMetres
 
         // ASI: impact pressure through the pitot; CAS from the flight model is the clean reading.
-        let cas = o.calibratedAirspeed / Units.knotsToMps
-        let casKt = pitotBlocked ? 0 : cas - slowSpeedError * max(0, min(1, min((95 - cas) / 35, cas / 40)))
+        let cleanKt = pitotBlocked ? 0 : o.calibratedAirspeed / Units.knotsToMps
+        let casKt = airspeedCalibration?.indicated(calibratedKt: cleanKt, flaps: inputs.flaps) ?? cleanKt
         let k = dt > 0 ? 1 - exp(-dt / Self.asiLag) : 1
         asiState += (casKt - asiState) * k
         // VSI: rate of indicated altitude through a lag.
@@ -176,7 +176,7 @@ public enum PropellerRPM {
     public static func rpm(throttle: Double, trueAirspeed v: Double, density rho: Double,
                            config c: AircraftConfig = .sf1Trainer) -> Double {
         let sigma = rho / ISA.seaLevelDensity
-        let power = c.maxPower * max(0.06, min(1, throttle)) * pow(sigma, 1.1)
+        let power = c.maxPower * max(c.idlePowerFraction, min(1, throttle)) * pow(sigma, 1.1)
         let d5 = pow(c.propDiameter, 5)
         var n = 40.0  // rev/s
         for _ in 0..<12 {

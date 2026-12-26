@@ -123,19 +123,18 @@ public struct AudioModel: Sendable {
         params.secondEngine = nil
         params.systems = SystemSounds()
         params.stallHornKind = aircraft?.stallHorn ?? .electric
-        if aircraft == nil, let start = engineStart {
-            let share = start.isFinite ? min(max(start, 0), 1) : 0
-            rpm = Self.idleRPM * share
-            params.engineRPM = rpm
-            params.engineLoad = 0
-            params.engineGain = 0.55 * share.squareRoot()
-        }
         if let a = aircraft, let first = a.engines.first {
             // Working systems know each engine's speed; more than two are voiced as the first pair.
             params.engine = first
             rpm = first.rpm.isFinite ? first.rpm : rpm
             if a.engines.count > 1 { params.secondEngine = a.engines[1] }
             params.systems = a.systems
+        } else if let start = engineStart {
+            let share = start.isFinite ? min(max(start, 0), 1) : 0
+            rpm = Self.idleRPM * share
+            params.engineRPM = rpm
+            params.engineLoad = 0
+            params.engineGain = 0.55 * share.squareRoot()
         }
 
         // Wind: relative airflow plus ambient wind and gusts when parked or slow.

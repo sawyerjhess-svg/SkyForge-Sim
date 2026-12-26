@@ -63,6 +63,30 @@ public struct GearLeg: Sendable, Codable, Equatable {
     }
 }
 
+/// Calibrated against indicated airspeed (knots), flaps up and full, as a flight manual tabulates it.
+public struct AirspeedCalibration: Sendable, Codable, Equatable {
+    /// (calibrated, indicated) pairs in ascending order.
+    public var flapsUp: [SIMD2<Double>], flapsFull: [SIMD2<Double>]
+    public init(flapsUp: [SIMD2<Double>], flapsFull: [SIMD2<Double>]) { self.flapsUp = flapsUp; self.flapsFull = flapsFull }
+
+    /// Indicated airspeed (kt) for a calibrated one. Below the table the ratio of its first pair holds, above it the
+    /// last pair's offset, and partial flaps blend the two columns.
+    public func indicated(calibratedKt v: Double, flaps: Double) -> Double {
+        let f = min(1, max(0, flaps.isFinite ? flaps : 0))
+        return Self.look(flapsUp, v) * (1 - f) + Self.look(flapsFull, v) * f
+    }
+    private static func look(_ t: [SIMD2<Double>], _ v: Double) -> Double {
+        guard let a = t.first, let z = t.last, v.isFinite else { return v }
+        if v <= a.x { return v * a.y / max(a.x, 1) }
+        if v >= z.x { return v + z.y - z.x }
+        for i in 1..<t.count where v <= t[i].x {
+            let p = t[i - 1], q = t[i]
+            return p.y + (q.y - p.y) * (v - p.x) / max(q.x - p.x, 1e-9)
+        }
+        return v
+    }
+}
+
 public struct AircraftConfig: Sendable, Codable, Equatable {
     public var id: String
     public var name: String
@@ -91,12 +115,17 @@ public struct AircraftConfig: Sendable, Codable, Equatable {
     public var stall: StallBehavior = .neutral
     /// When true, `ControlInputs.gear` extends/retracts the gear (contact and drag follow it).
     public var retractableGear: Bool = false
-    /// Flap lever positions as fractions of full travel, up first.
-    public var flapDetents: [Double] = [0, 0.5, 1]
     /// Down travel as a fraction of up travel, for the drawn surfaces (1 = symmetric; `aileronMax` and
     /// `elevatorMax` are the up travel). The aerodynamics use one linear range.
     public var aileronDownRatio: Double = 1
     public var elevatorDownRatio: Double = 1
+    /// Flap lever stops as fractions of full travel, and the time the motor takes over the whole travel (0 = at once).
+    public var flapDetents: [Double] = [0, 0.5, 1]
+    public var flapTravelTime: Double = 0
+    /// Airspeed indicator error of this aircraft's pitot-static system. `nil` = reads calibrated airspeed.
+    public var airspeedCalibration: AirspeedCalibration? = nil
+    /// Share of full power a closed throttle leaves, which sets the idle speed.
+    public var idlePowerFraction: Double = 0.06
 
     public var aspectRatio: Double { wingSpan * wingSpan / wingArea }
 

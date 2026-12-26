@@ -2214,6 +2214,7 @@ public enum WorldShaders {
         float tip = smoothstep(0.895, 0.92, r) * (1.0 - smoothstep(0.95, 0.975, r));
         base = mix(base, float3(0.55, 0.45, 0.08), tip);
         alpha = mix(alpha, 0.10 * strobe, tip);
+        alpha *= fract(pd.w);
         // Engine starting or stopped: the blur gives way to two solid blades at the propeller's angle.
         if (u.fogParams.y > 0.0) {
             float across = abs(sin(th - u.fogParams.z)) * r * 0.95;
@@ -2221,7 +2222,6 @@ public enum WorldShaders {
             float blade = (1.0 - smoothstep(half_chord - 0.006, half_chord + 0.006, across)) * (1.0 - smoothstep(0.985, 1.0, r));
             alpha = mix(alpha, blade, u.fogParams.y);
         }
-        alpha *= fract(pd.w);
         if (r < 0.12 && pd.w > 2.985 && pd.w < 2.995) { alpha = 1.0; base = float3(0.25, 0.25, 0.26); }                  // spinner
         float3 n = normalize(in.normal);
         float3 dir = normalize(in.rel);

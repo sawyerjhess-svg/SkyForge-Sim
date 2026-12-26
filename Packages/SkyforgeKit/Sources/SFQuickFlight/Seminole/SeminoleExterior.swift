@@ -671,7 +671,7 @@ enum SeminoleExterior {
         for side in [1.0, -1.0] {
             func f(_ s: TriangleSoup) -> TriangleSoup { side > 0 ? s : s.mirroredY() }
             func p(_ v: V) -> V { V(v.x, v.y * side, v.z) }
-            let n = side > 0 ? "right" : "left", i = side > 0 ? 1 : 2
+            let n = side > 0 ? "right" : "left", i = side > 0 ? 2 : 1
             let fold = RigJoint(.rotate, .gear, pivot: p(pivot), axis: V(side, 0, 0), keys: [P2(0, 83 * .pi / 180), P2(1, 0)])
             let strut = RigJoint(.slide, .strut(i), axis: V(0, 0, -1))
             b.parts.append(MovingPart(name: "\(n) main leg", mesh: f(leg.soup), joints: [fold]))
