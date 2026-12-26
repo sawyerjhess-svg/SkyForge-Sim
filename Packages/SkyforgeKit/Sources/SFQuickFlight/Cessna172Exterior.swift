@@ -25,10 +25,10 @@ enum Cessna172 {
     /// Station x, half width, top z, bottom z, corner exponent (2 = ellipse, higher = squarer), roof width share.
     static let stations: [(x: Double, w: Double, top: Double, bottom: Double, n: Double, roof: Double)] = [
         (2.10, 0.40, -0.285, 0.315, 2.7, 1), (1.95, 0.445, -0.315, 0.365, 2.9, 1), (1.70, 0.490, -0.350, 0.410, 3.1, 1),
-        (1.40, 0.522, -0.380, 0.435, 3.3, 1), (1.09, 0.542, -0.405, 0.445, 3.6, 1), (0.93, 0.550, -0.430, 0.445, 3.8, 1),
-        (0.80, 0.554, -0.560, 0.445, 4.0, 0.97), (0.62, 0.556, -0.760, 0.445, 4.3, 0.94), (0.42, 0.557, -0.965, 0.440, 4.8, 0.92),
-        (0.25, 0.557, -1.015, 0.435, 5.0, 0.91), (-0.20, 0.555, -1.030, 0.430, 5.0, 0.91), (-0.60, 0.550, -1.030, 0.420, 4.8, 0.91),
-        (-1.00, 0.532, -1.020, 0.390, 4.4, 0.90), (-1.35, 0.495, -0.960, 0.350, 3.9, 0.88), (-1.70, 0.448, -0.840, 0.305, 3.4, 0.90),
+        (1.40, 0.524, -0.380, 0.435, 3.3, 1), (1.09, 0.550, -0.405, 0.445, 3.6, 1), (0.93, 0.566, -0.430, 0.445, 3.8, 1),
+        (0.80, 0.576, -0.560, 0.445, 4.0, 0.98), (0.62, 0.584, -0.760, 0.445, 4.3, 0.96), (0.42, 0.587, -0.965, 0.440, 4.8, 0.94),
+        (0.25, 0.587, -1.015, 0.435, 5.0, 0.93), (-0.20, 0.585, -1.030, 0.430, 5.0, 0.93), (-0.60, 0.578, -1.030, 0.420, 4.8, 0.93),
+        (-1.00, 0.553, -1.020, 0.390, 4.4, 0.91), (-1.35, 0.506, -0.960, 0.350, 3.9, 0.88), (-1.70, 0.448, -0.840, 0.305, 3.4, 0.90),
         (-2.05, 0.398, -0.715, 0.255, 3.1, 0.94), (-2.60, 0.330, -0.625, 0.175, 2.9, 0.98), (-3.20, 0.264, -0.565, 0.090, 2.8, 1),
         (-4.00, 0.184, -0.500, -0.030, 2.7, 1), (-4.80, 0.110, -0.450, -0.140, 2.6, 1), (-5.45, 0.052, -0.415, -0.225, 2.4, 1),
         (-5.62, 0.030, -0.400, -0.255, 2.2, 1),
@@ -106,10 +106,10 @@ enum Cessna172 {
     }
     /// The windscreen wraps to the front door post, which slopes forward and down.
     static func windscreen(_ p: V) -> Double {
-        let post = 0.36 + (p.z + 0.95) / 0.50 * 0.24
-        return smoothMax(smoothMax(p.z + 0.452, (post - p.x) * 0.9, 0.10), (0.47 - p.x) - max(0, abs(p.y) - 0.30) * 0.5, 0.06)
+        let post = 0.348 + (p.z + 0.95) / 0.50 * 0.24
+        return smoothMax(smoothMax(p.z + 0.452, (post - p.x) * 0.9, 0.10), (0.47 - p.x) - 0.9 * pow(max(0, abs(p.y) - 0.20), 2), 0.08)
     }
-    static let doorWindow = [P2(0.535, -0.425), P2(0.315, -0.870), P2(-0.215, -0.870), P2(-0.215, -0.425)]
+    static let doorWindow = [P2(0.542, -0.425), P2(0.322, -0.870), P2(-0.215, -0.870), P2(-0.215, -0.425)]
     static let rearWindow = [P2(-0.345, -0.425), P2(-0.345, -0.865), P2(-0.960, -0.850), P2(-0.840, -0.470)]
     static func sideWindows(_ p: V, _ n: V) -> Double {
         guard abs(n.y) > 0.4 else { return 1 }
@@ -161,20 +161,22 @@ enum Cessna172 {
     }
 
     private static func fuselage() -> TriangleSoup {
-        var skin = shell(inset: 0, from: 2.10, to: -5.62, step: 0.055, count: 80)
-        skin = skin.refined(maxEdge: 0.022) { nearOpening($0) && min(abs(windscreen($0)), min(abs(sideWindows($0, V(0, 1, 0))), abs(backWindow($0)))) < 0.05 }
+        var skin = shell(inset: 0, from: 2.10, to: -5.62, step: 0.05, count: 120)
+        skin = skin.refined(maxEdge: 0.016) { nearOpening($0) && min(abs(windscreen($0)), min(abs(sideWindows($0, V(0, 1, 0))), abs(backWindow($0)))) < 0.03 }
         let cut = skin.split(openings)
         skin = cut.outside
         let stripe = { (p: V, _: V) in Self.stripe(p) }
         skin = skin.painting(navy) { stripe($0, $1).navy }.seam(sky, width: 0.026) { stripe($0, $1).sky }
         skin = skin.painting(silver) { p, _ in smoothMax(0.335 - 0.115 * max(0, -1.0 - p.x) - p.z, -1.75 - p.x + 0, 0.01) }
-        // Seams: firewall, cowling split, doors, baggage door, skin laps.
-        let sides = { (p: V) in p.x < 1.0 && p.x > -0.5 && abs(p.y) > 0.3 }
-        skin = skin.seam(gap, width: 0.0035) { p, _ in sides(p) ? doorEdge(p) : 1 }
-        skin = skin.seam(gap, width: 0.003) { p, _ in p.x - 1.09 }
-        skin = skin.seam(gap, width: 0.0025) { p, _ in p.x > 1.095 ? p.z - 0.03 : 1 }
-        skin = skin.seam(gap, width: 0.0025) { p, _ in p.y < -0.25 ? Shape2D.polygon([P2(-1.02, -0.36), P2(-0.52, -0.36), P2(-0.52, 0.10), P2(-1.02, 0.10)], round: 0.03, P2(p.x, p.z)) : 1 }
-        for x in [-2.05, -2.85, -3.65, -4.45] { skin = skin.seam(C(0.52, 0.52, 0.52), width: 0.0018) { p, _ in p.x - x } }
+        // Seams: firewall, cowling split, doors, baggage door, skin laps. Soft grey: near-black hairlines sparkle.
+        let line = C(0.20, 0.20, 0.205)
+        let lines: [(V) -> Double] = [
+            { doorEdge($0) }, { $0.x - 1.09 }, { max($0.z - 0.03, 1.095 - $0.x) },
+            { max(Shape2D.polygon([P2(-1.02, -0.36), P2(-0.52, -0.36), P2(-0.52, 0.10), P2(-1.02, 0.10)], round: 0.03, P2($0.x, $0.z)), $0.y + 0.25) },
+        ]
+        skin = skin.refined(maxEdge: 0.018) { p in p.x > -1.1 && lines.contains { abs($0(p)) < 0.016 } }
+        for f in lines { skin = skin.seam(line, width: 0.0035) { p, _ in f(p) } }
+        for x in [-2.05, -2.85, -3.65, -4.45] { skin = skin.seam(C(0.60, 0.60, 0.60), width: 0.003) { p, _ in p.x - x } }
 
         var k = MeshKit(white, .skin)
         // Window frames: a rolled rubber edge and the reveal towards the cabin.
@@ -196,13 +198,13 @@ enum Cessna172 {
     /// Rounded front of the cowling with two cooling inlets and the lower intake.
     private static func noseBowl() -> TriangleSoup {
         var k = MeshKit(white, .skin)
-        let r = ring(2.10, count: 96), c = V(0, 0, 0.0)
+        let r = ring(2.10, count: 160), c = V(0, 0, 0.0)
         func at(_ x: Double, _ s: Double) -> [V] {
             let g = r.map { p in let q = V(0, p.y, p.z) - c; return V(x, c.y + q.y * s, c.z + q.z * s) }
             return g + [g[0]]
         }
         var g: [[V]] = []
-        for i in 0...12 { let a = Double(i) / 12 * .pi / 2; g.append(at(2.10 + 0.075 * sin(a), 1 - 0.20 * (1 - cos(a)))) }
+        for i in 0...20 { let a = Double(i) / 20 * .pi / 2; g.append(at(2.10 + 0.075 * sin(a), 1 - 0.20 * (1 - cos(a)))) }
         for i in 1...10 { let t = Double(i) / 10; g.append(at(2.175 + 0.012 * t, 0.80 - 0.42 * t)) }
         k.sheet(g)
         let inlet = { (p: V, _: V) -> Double in
@@ -210,7 +212,7 @@ enum Cessna172 {
             return min(Shape2D.polygon([P2(0.155, -0.125), P2(0.300, -0.115), P2(0.300, 0.045), P2(0.165, 0.055)], round: 0.045, q),
                        Shape2D.polygon([P2(-0.085, 0.165), P2(0.085, 0.165), P2(0.070, 0.225), P2(-0.070, 0.225)], round: 0.02, P2(p.y, p.z)))
         }
-        let cut = k.soup.refined(maxEdge: 0.014).split(inlet)
+        let cut = k.soup.refined(maxEdge: 0.012).split(inlet)
         var out = MeshKit(white, .skin)
         out.add(cut.outside.painting(navy) { p, _ in stripe(p).navy }.seam(sky, width: 0.026) { p, _ in stripe(p).sky })
         // Rounded lips, dark ducts, and the engine's cooling fins behind them.
@@ -254,7 +256,7 @@ enum Cessna172 {
         // Registration on both sides, reading forwards on the left and aft on the right.
         for side in [-1.0, 1.0] {
             k.use(navy, .skin)
-            k.strokes(text(registration, height: 0.21), width: 0.034, step: 0.02) { q in
+            k.strokes(text(registration, height: 0.21).map { $0.count > 5 ? MeshKit.rounded($0) : $0 }, width: 0.034, step: 0.02) { q in
                 sidePoint(-2.72 + side * q.x, -0.265 - q.y, side: side, lift: 0.0015)
             }
             // Door handle and its recess, hinges, step.
@@ -270,19 +272,19 @@ enum Cessna172 {
             k.use(black, .skin, 0.8)
             k.box(V(0.02, side * 0.70, 0.50), V(0.07, 0.055, 0.006), bevel: 0.004)
             k.use(white, .skin)
-            k.sweep([V(0.02, side * 0.48, 0.40), V(0.02, side * 0.60, 0.47), V(0.02, side * 0.70, 0.495)], sides: 10, flatten: 0.5, up: V(1, 0, 0)) { _ in 0.018 }
+            k.sweep(smooth([V(0.02, side * 0.48, 0.40), V(0.02, side * 0.60, 0.47), V(0.02, side * 0.70, 0.495)], 8), sides: 20, flatten: 0.5, up: V(1, 0, 0)) { _ in 0.018 }
         }
         // Exhaust, breather, belly antennas, tail tie-down.
         k.use(C(0.20, 0.17, 0.15), .metal)
-        k.sweep([V(1.42, 0.20, 0.38), V(1.40, 0.20, 0.47), V(1.34, 0.20, 0.55), V(1.25, 0.20, 0.60)], sides: 20, capped: false) { _ in 0.031 }
+        k.sweep(smooth([V(1.42, 0.20, 0.38), V(1.40, 0.20, 0.47), V(1.34, 0.20, 0.55), V(1.25, 0.20, 0.60)], 8), sides: 32, capped: false) { _ in 0.031 }
         k.use(C(0.02, 0.02, 0.02), .skin, 1)
         k.sweep([V(1.34, 0.20, 0.55), V(1.255, 0.20, 0.597)], sides: 16) { _ in 0.028 }
         k.use(white, .skin)
-        k.sweep([V(-1.55, 0, 0.32), V(-1.60, 0, 0.42)], sides: 12, flatten: 0.25, up: V(1, 0, 0)) { t in 0.055 - 0.025 * t }
+        k.sweep([V(-1.55, 0, 0.32), V(-1.60, 0, 0.42)], sides: 28, flatten: 0.25, up: V(1, 0, 0)) { t in 0.055 - 0.025 * t }
         // Roof: two whip antennas, the GPS dome behind the wing.
         k.sphere(V(-1.02, 0.12, -1.035), 0.05, sides: 24, scale: V(1.3, 1, 0.45))
         k.use(black, .skin)
-        for y in [-0.22, 0.22] { k.sweep([V(-0.98, y, -1.0), V(-1.10, y, -1.18), V(-1.32, y, -1.40)], sides: 8) { t in 0.006 - 0.003 * t } }
+        for y in [-0.22, 0.22] { k.sweep(smooth([V(-0.98, y, -1.0), V(-1.10, y, -1.18), V(-1.32, y, -1.40)], 8), sides: 12) { t in 0.006 - 0.003 * t } }
         k.use(steel, .metal)
         k.sweep((0...16).map { let a = Double($0) / 16 * 2 * .pi; return V(-4.95 + 0.025 * cos(a), 0, -0.095 + 0.03 * sin(a)) }, sides: 8, capped: false) { _ in 0.005 }
         // Static port and fuel drain.
@@ -392,8 +394,8 @@ enum Cessna172 {
             var s = w.soup
             // Navy tips, tank and spar seams.
             let side = f.lead(1).y
-            for y in [1.55, 3.55] { s = s.seam(C(0.52, 0.52, 0.52), width: 0.0018) { p, _ in abs(p.y) - y } }
-            s = s.seam(C(0.52, 0.52, 0.52), width: 0.0018) { p, n in n.z < 0 && abs(p.y) > 0.62 ? 0.10 - p.x : 1 }
+            for y in [1.55, 3.55] { s = s.seam(C(0.60, 0.60, 0.60), width: 0.003) { p, _ in abs(p.y) - y } }
+            s = s.seam(C(0.60, 0.60, 0.60), width: 0.003) { p, n in n.z < 0 && abs(p.y) > 0.62 ? 0.10 - p.x : 1 }
             s = s.painting(navy) { p, _ in 4.86 + (p.x + 0.4) * 0.35 - abs(p.y) }
             s = s.seam(sky, width: 0.035) { p, _ in 4.835 + (p.x + 0.4) * 0.35 - abs(p.y) }
             k.add(s)
@@ -401,8 +403,8 @@ enum Cessna172 {
             var tip = MeshKit(navy, .skin)
             let n = 26
             var g: [[V]] = []
-            for j in 0...10 {
-                let a = Double(j) / 10 * .pi / 2, out = sin(a), squeeze = max(0.02, cos(a))
+            for j in 0...20 {
+                let a = Double(j) / 20 * .pi / 2, out = sin(a), squeeze = max(0.02, cos(a))
                 var ring: [V] = []
                 for i in stride(from: n, through: -n, by: -1) {
                     let t = Double(abs(i)) / Double(n), u = t * t
@@ -428,12 +430,12 @@ enum Cessna172 {
             k.cylinder(capPoint + V(0, 0, 0.002), capPoint - V(0, 0, 0.0045), 0.054, sides: 36, bevel: 0.002)
             k.box(capPoint - V(0, 0, 0.0055), V(0.040, 0.007, 0.0025), bevel: 0.002)
             // Struts: streamlined, with cuffs, and the tie-down ring.
-            let low = V(0.44, sg * 0.538, 0.340), high = f.point(2.46, 0.27, f.lower(0.27)) + V(0, 0, -0.01)
+            let low = V(0.44, sg * 0.566, 0.340), high = f.point(2.46, 0.27, f.lower(0.27)) + V(0, 0, -0.01)
             k.use(white, .skin)
-            k.sweep((0...12).map { low + (high - low) * (Double($0) / 12) }, sides: 28, flatten: 0.36, up: V(1, 0, 0)) { _ in 0.058 }
+            k.sweep((0...12).map { low + (high - low) * (Double($0) / 12) }, sides: 40, flatten: 0.36, up: V(1, 0, 0)) { _ in 0.058 }
             for (p, d) in [(low, high - low), (high, low - high)] {
                 let u = MeshKit.unit(d)
-                k.sweep([p - u * 0.03, p + u * 0.03, p + u * 0.09, p + u * 0.14], sides: 28, flatten: 0.55, up: V(1, 0, 0)) { t in 0.092 - 0.030 * t }
+                k.sweep((0...18).map { p + u * (-0.03 + 0.25 * Double($0) / 18) }, sides: 40, flatten: 0.36, up: V(1, 0, 0)) { t in 0.0580 + 0.036 * pow(1 - t, 2.4) }
             }
             k.use(steel, .metal)
             k.sweep((0...16).map { let a = Double($0) / 16 * 2 * .pi; return high + V(0.10 + 0.022 * cos(a), 0, 0.035 + 0.022 * sin(a)) }, sides: 8, capped: false) { _ in 0.0045 }
@@ -452,7 +454,7 @@ enum Cessna172 {
         }
         k.use(steel, .metal)
         let pit = l.point(3.70, 0.22, l.lower(0.22))
-        k.use(white, .skin); k.sweep([pit + V(0, 0, -0.01), pit + V(0.01, 0, 0.09), pit + V(0.03, 0, 0.12)], sides: 12, flatten: 0.4) { _ in 0.018 }
+        k.use(white, .skin); k.sweep(smooth([pit + V(0, 0, -0.01), pit + V(0.01, 0, 0.09), pit + V(0.03, 0, 0.12)], 8), sides: 24, flatten: 0.4) { _ in 0.018 }
         k.use(steel, .metal); k.cylinder(pit + V(0.02, 0, 0.12), pit + V(0.17, 0, 0.12), 0.011, sides: 14)
         k.use(black, .skin); let reed = l.point(1.05, 0, 0); k.box(reed + V(-0.002, 0, 0.012), V(0.006, 0.045, 0.012), bevel: 0.003)
         body.append(k.soup)
@@ -576,18 +578,18 @@ enum Cessna172 {
     /// Speed fairing: a teardrop shell, open at the bottom so the tyre shows.
     private static func fairing(_ hub: V, _ r: Double, length: Double, half: Double) -> TriangleSoup {
         var k = MeshKit(white, .skin)
-        let n = 40
+        let n = 52
         let g: [[V]] = (0...n).map { i in
             let t = Double(i) / Double(n), u = t * t * (1.6 - 0.6 * t)
             let shape = pow(max(0, sin(.pi * pow(min(1, u), 0.62))), 0.62)
             let x = hub.x + r * 1.42 - length * u, z = hub.z - r * 0.10 - 0.05 * u
-            return (0...36).map { j in
-                let a = Double(j) / 36 * 2 * .pi
+            return (0...56).map { j in
+                let a = Double(j) / 56 * 2 * .pi
                 return V(x, hub.y + half * shape * cos(a) * pow(abs(cos(a)), -0.15), z + r * 1.10 * shape * sin(a))
             }
         }
         k.sheet(g)
-        let open = k.soup.refined(maxEdge: 0.03) { $0.z > hub.z }.split { p, _ in hub.z + r * 0.42 - p.z }
+        let open = k.soup.refined(maxEdge: 0.02) { $0.z > hub.z + r * 0.3 }.split { p, _ in hub.z + r * 0.42 - p.z }
         var out = MeshKit(white, .skin)
         out.add(open.outside.painting(navy) { p, _ in abs(p.z - hub.z + r * 0.12) - 0.030 })
         out.use(gap, .skin, 0.9)
@@ -601,12 +603,12 @@ enum Cessna172 {
             // Tubular spring leg in its fairing, with a cuff at the belly.
             var k = MeshKit(white, .skin)
             let root = V(-0.36, side * 0.40, 0.40), foot = hub + V(0.01, -side * 0.095, -0.015)
-            let path = (0...16).map { i -> V in
-                let t = Double(i) / 16
+            let path = (0...32).map { i -> V in
+                let t = Double(i) / 32
                 return root + (foot - root) * t + V(0, 0, -0.055 * sin(.pi * t))
             }
-            k.sweep(path, sides: 24, flatten: 0.48, up: V(1, 0, 0)) { t in 0.066 - 0.020 * t }
-            k.sweep([V(-0.36, side * 0.43, 0.40), V(-0.36, side * 0.54, 0.455), V(-0.36, side * 0.62, 0.500)], sides: 28, flatten: 0.6, up: V(1, 0, 0)) { t in 0.135 - 0.062 * t }
+            k.sweep(path, sides: 36, flatten: 0.48, up: V(1, 0, 0)) { t in 0.066 - 0.020 * t }
+            k.sweep(Array(path[1...14]), sides: 48, flatten: 0.48, up: V(1, 0, 0)) { t in 0.0573 + 0.090 * pow(1 - t, 2.4) }
             k.use(C(0.20, 0.20, 0.21), .metal)
             k.cylinder(foot, hub + V(0, side * 0.05, 0), 0.022, sides: 20)
             // Brake disc and caliper.
@@ -631,7 +633,7 @@ enum Cessna172 {
         low.cylinder(top + (bottom - top) * 0.45, bottom, 0.030, sides: 28)
         low.use(white, .skin)
         low.box(bottom + V(0, 0, 0.012), V(0.045, 0.085, 0.022), bevel: 0.010)
-        for s in [-1.0, 1.0] { low.sweep([bottom + V(0, s * 0.082, 0.01), hub + V(0.01, s * 0.086, -0.10), hub + V(0, s * 0.086, 0)], sides: 16, flatten: 0.45) { _ in 0.030 } }
+        for s in [-1.0, 1.0] { low.sweep(smooth([bottom + V(0, s * 0.082, 0.01), hub + V(0.01, s * 0.086, -0.10), hub + V(0, s * 0.086, 0)], 8), sides: 28, flatten: 0.45) { _ in 0.030 } }
         low.use(steel, .metal)
         low.cylinder(hub - V(0, 0.10, 0), hub + V(0, 0.10, 0), 0.012, sides: 16)
         let pivot = top, axis = MeshKit.unit(top - bottom)
@@ -657,7 +659,7 @@ enum Cessna172 {
         let back = V(2.185, 0, 0)
         hub.lathe(back, V(1, 0, 0), [P2(0, 0), P2(0, 0.150), P2(0.020, 0.153)] + (0...14).map { i in
             let t = Double(i) / 14; return P2(0.020 + 0.235 * t, 0.153 * pow(max(0, 1 - pow(t, 1.9)), 0.62))
-        }, sides: 48)
+        }, sides: 96)
         var spinner = hub.soup.painting(navy) { p, _ in max(p.x - 2.262, 2.232 - p.x) }
         spinner = spinner.painting(gap) { p, _ in max(p.x - 2.2075, 2.205 - p.x) }
         parts.append(MovingPart(name: "Spinner", mesh: spinner, joints: [spin]))

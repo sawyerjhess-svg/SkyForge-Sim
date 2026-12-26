@@ -47,6 +47,11 @@ public struct RigChannel: Hashable, Sendable, Codable, ExpressibleByStringLitera
     public static func propeller(_ i: Int) -> RigChannel { RigChannel("engine.\(i).propeller") }
     public static func bladePitch(_ i: Int) -> RigChannel { RigChannel("engine.\(i).bladePitch") }
     public static func propellerBlur(_ i: Int) -> RigChannel { RigChannel("engine.\(i).blur") }
+    /// Propeller speed as a share of the engine's top speed, and the angle at which the blurred blades are drawn.
+    /// A real propeller turns too far between two frames for the eye to follow, so the blurred ones go round at a
+    /// slower speed that still rises and falls with the engine.
+    public static func propellerSpeed(_ i: Int) -> RigChannel { RigChannel("engine.\(i).speed") }
+    public static func propellerFan(_ i: Int) -> RigChannel { RigChannel("engine.\(i).fan") }
     /// Engine levers, 0 … 1 (forward or pushed in = 1).
     public static func throttle(_ i: Int) -> RigChannel { RigChannel("engine.\(i).throttle") }
     public static func mixture(_ i: Int) -> RigChannel { RigChannel("engine.\(i).mixture") }
@@ -161,8 +166,8 @@ extension Array where Element == RigJoint {
 }
 
 /// Turns the flight state into a pose each frame: control surfaces, yoke, pedals, levers, wheels and propellers.
-/// Controls move with a short lag, as a hand moves them. Everything else (switches, levers set by the systems) is a
-/// target that the part travels to at a fixed rate.
+/// Controls start and stop gently, as a hand moves them. Everything else (switches, levers set by the systems) is a
+/// target that the part travels to at a set rate, slowing as it arrives.
 public struct RigAnimator: Sendable {
     public struct Engine: Sendable, Equatable {
         public var rpm: Double
@@ -178,8 +183,11 @@ public struct RigAnimator: Sendable {
     public var targets: [RigChannel: Double] = [:]
     public var switchRate = 9.0
     /// Pilot-control lag (s) and the tyre radius that turns ground speed into wheel spin.
-    public var controlLag = 0.06
+    public var controlLag = 0.045
     public var wheelRadius = 0.2
+    /// Speed of each eased channel (1/s) and of the wheels (m/s at the tread).
+    private var rates: [RigChannel: Double] = [:]
+    private var treadSpeed = 0.0
     /// Propeller blades blur into a disc between these speeds.
     public var blurRPM: ClosedRange<Double> = 220...520
 
@@ -195,10 +203,14 @@ public struct RigAnimator: Sendable {
                                 flapTravel: Double? = nil, groundSpeed: Double = 0, onGround: Bool = false,
                                 compression: [Double] = [], trim: Double = 0) {
         let dt = rawDt.isFinite ? min(max(rawDt, 0), 0.25) : 0
-        let k = dt > 0 ? 1 - exp(-dt / max(controlLag, 1e-3)) : 1
+        // Critically damped: the speed is continuous too, so nothing starts or stops with a jerk.
+        let w = 1 / max(controlLag, 1e-3), decay = exp(-w * dt)
         func ease(_ c: RigChannel, _ target: Double) {
             let t = target.isFinite ? target : 0
-            pose[c] += (t - pose[c]) * k
+            guard dt > 0 else { pose[c] = t; rates[c] = 0; return }
+            let d = pose[c] - t, v = rates[c] ?? 0, q = (v + w * d) * dt
+            pose[c] = t + (d + q) * decay
+            rates[c] = (v - w * q) * decay
         }
         let i = inputs.sanitized
         var moved = i
@@ -212,19 +224,22 @@ public struct RigAnimator: Sendable {
         ease(.noseSteer, i.rudder * (config.gear.first { $0.steerable }?.steerAngleMax ?? 0) * (onGround ? 1 : 0))
         pose[.gear] = config.retractableGear ? i.gear : 1
         for (n, c) in compression.enumerated() { ease(.strut(n), c) }
-        if onGround, groundSpeed.isFinite {
-            pose[.wheelSpin] = (pose[.wheelSpin] + groundSpeed * dt / max(wheelRadius, 0.05)).truncatingRemainder(dividingBy: 2 * .pi)
-        }
+        // The wheels take a moment to spin up on touchdown and run on for a few seconds after lift-off.
+        let rolling = onGround && groundSpeed.isFinite ? groundSpeed : 0
+        treadSpeed += (rolling - treadSpeed) * (1 - exp(-dt / (onGround ? 0.08 : 3)))
+        pose[.wheelSpin] = (pose[.wheelSpin] + treadSpeed * dt / max(wheelRadius, 0.05)).truncatingRemainder(dividingBy: 2 * .pi)
         for (n, e) in engines.enumerated() {
             let rpm = e.rpm.isFinite ? max(0, e.rpm) : 0
             pose[.propeller(n)] = (pose[.propeller(n)] + rpm / 60 * 2 * .pi * dt).truncatingRemainder(dividingBy: 2 * .pi)
+            let speed = min(1.2, rpm / max(config.maxRPM, 1))
+            pose[.propellerSpeed(n)] = speed
+            pose[.propellerFan(n)] = (pose[.propellerFan(n)] + (rpm > 0 ? 0.2 + 2.8 * speed : 0) * 2 * .pi * dt).truncatingRemainder(dividingBy: 2 * .pi)
             pose[.propellerBlur(n)] = min(1, max(0, (rpm - blurRPM.lowerBound) / (blurRPM.upperBound - blurRPM.lowerBound)))
             ease(.bladePitch(n), e.bladePitch)
             ease(.throttle(n), e.throttle); ease(.mixture(n), e.mixture); ease(.propLever(n), e.propLever)
         }
-        let step = switchRate * dt
         for (c, t) in targets where t.isFinite {
-            let d = t - pose[c]
+            let d = t - pose[c], step = min(switchRate, max(2.5, abs(d) * 25)) * dt
             pose[c] = abs(d) <= step ? t : pose[c] + (d > 0 ? step : -step)
         }
     }

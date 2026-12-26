@@ -4,6 +4,7 @@ import Foundation
 import SFFlightModel
 import SFInput
 import SFInstruments
+import SFMath
 import SFPreview
 import SFSystems
 @testable import SFQuickFlight
@@ -81,6 +82,59 @@ import SFSystems
             }
         }
         #expect(open.isEmpty, "\(open.count) sight lines reach the ground")
+    }
+
+    /// Pulling the throttle back slows the propeller you see and hear, gradually.
+    @Test func thePropellerSlowsWithTheThrottle() {
+        var s = Self.session(), rig = RigAnimator()
+        s.mapper = InputMapper(profiles: [.defaults, .touchDefaults, .keyboardMouseDefaults])
+        s.systems.set(.parkingBrake, to: 1)
+        func run(_ seconds: Double, throttle: Double) -> (rpm: Double, speed: Double, turn: Double) {
+            var turn = 0.0, device = InputMapper.DeviceState()
+            device.analog = [TouchControls.throttle: throttle]
+            for _ in 0..<Int(seconds * 60) {
+                s.update(realDt: 1.0 / 60, device: device)
+                let before = rig.pose[.propellerFan(0)]
+                s.animate(&rig, dt: 1.0 / 60)
+                turn += (rig.pose[.propellerFan(0)] - before).remainder(dividingBy: 2 * .pi)
+            }
+            return (s.data.rpm, rig.pose[.propellerSpeed(0)], turn / seconds)
+        }
+        _ = run(5, throttle: 1)
+        let full = run(2, throttle: 1), falling = run(0.2, throttle: 0)
+        _ = run(4, throttle: 0)
+        let idle = run(2, throttle: 0)
+        #expect(full.rpm > 2_200 && idle.rpm < 900)
+        #expect(falling.rpm < full.rpm - 100 && falling.rpm > idle.rpm + 500, "it loses speed over about a second, not at once")
+        #expect(idle.speed < full.speed * 0.45 && idle.turn < full.turn * 0.55)
+    }
+
+    /// Screen frames don't line up with simulation steps; the airplane must still move evenly from frame to frame.
+    @Test func motionIsEvenBetweenFrames() {
+        var s = QuickFlightSession(world: QuickFlightWorld(), start: .final, aircraft: .c172s, approachSpeed: 34, approachFlaps: 0, wind: .zero)
+        var last = s.positionENU, moves: [Double] = []
+        for _ in 0..<120 {
+            s.update(realDt: 1 / 59.0, device: InputMapper.DeviceState())
+            let p = s.positionENU, d = p - last
+            moves.append((d * d).sum().squareRoot()); last = p
+        }
+        let changes = zip(moves, moves.dropFirst()).map { abs($1 - $0) }
+        #expect(moves[60] > 0.4 && changes.dropFirst(2).max()! < 0.01, "largest change \(changes.max()!) m")
+    }
+
+    /// Rudder on the runway turns the airplane; it never tips it over, at any speed on the ground.
+    @Test(arguments: [10.0, 20, 30, 40, 50], [0.5, 1.0])
+    func steeringOnTheRunwayDoesNotTipIt(knots: Double, rudder: Double) {
+        let c = AircraftConfig.c172s, model = FlightModel(config: c), env = FlightEnvironment()
+        var s = AircraftState(positionNED: SIMD3(0, 0, -1.2), velocityBody: SIMD3(knots * 0.5144, 0, 0), attitude: Quaternion(roll: 0, pitch: 0, yaw: 0), bodyRates: .zero)
+        var input = ControlInputs(), worst = 0.0
+        for i in 0..<(6 * 120) {
+            input.rudder = i > 60 ? rudder : 0
+            s = model.step(s, inputs: input, environment: env, dt: 1.0 / 120)
+            worst = max(worst, abs(s.attitude.euler.roll) * 180 / .pi)
+        }
+        #expect(worst < 9, "rolled \(worst) degrees")
+        #expect(s.attitude.euler.yaw * 180 / .pi > 8, "it still turns: \(s.attitude.euler.yaw * 180 / .pi)")
     }
 
     /// The default view shows both displays, whole, on a phone.

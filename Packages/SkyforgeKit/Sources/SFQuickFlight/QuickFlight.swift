@@ -553,11 +553,22 @@ public struct QuickFlightSession: Sendable {
     public var data: InstrumentData { instruments.data }
     /// Speeds marked on the airspeed instruments.
     public mutating func setSpeeds(_ v: VSpeeds) { instruments.data.speeds = v }
-    /// Aircraft position in world coordinates (x east, y north, z up).
-    public var positionENU: SIMD3<Double> { SIMD3(state.positionNED.y, state.positionNED.x, -state.positionNED.z) }
-    /// Columns of the body (x fwd, y right, z down) → world ENU rotation.
+    /// The state at this instant. The simulation runs in fixed steps that don't line up with screen frames, so what is
+    /// drawn is carried on by the part of a step that is still to come. Without this the picture judders.
+    private var shownState: AircraftState {
+        guard accumulator > 0, !crashed else { return state }
+        var s = state
+        s.positionNED += state.velocityNED * accumulator
+        let w = state.bodyRates, rate = (w * w).sum().squareRoot()
+        if rate > 1e-9 { s.attitude = (state.attitude * Quaternion(axis: w / rate, angle: rate * accumulator)).normalized }
+        return s
+    }
+    /// Aircraft position in world coordinates (x east, y north, z up), as shown on the screen.
+    public var positionENU: SIMD3<Double> { let p = shownState.positionNED; return SIMD3(p.y, p.x, -p.z) }
+    /// Columns of the body (x fwd, y right, z down) → world ENU rotation, as shown on the screen.
     public var bodyToENUColumns: (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) {
-        func enu(_ b: SIMD3<Double>) -> SIMD3<Double> { let n = state.attitude.rotate(b); return SIMD3(n.y, n.x, -n.z) }
+        let q = shownState.attitude
+        func enu(_ b: SIMD3<Double>) -> SIMD3<Double> { let n = q.rotate(b); return SIMD3(n.y, n.x, -n.z) }
         return (enu(SIMD3(1, 0, 0)), enu(SIMD3(0, 1, 0)), enu(SIMD3(0, 0, 1)))
     }
     public var heightAboveGround: Double {
@@ -695,7 +706,7 @@ public struct QuickFlightSession: Sendable {
     /// Chase camera: behind and above the aircraft along its track, looking slightly ahead.
     /// `orbit` swings the camera around the aircraft (radians, 0 = directly behind).
     public func chaseCamera(distance: Double = 22, height: Double = 5, orbit: Double = 0) -> (position: SIMD3<Double>, target: SIMD3<Double>) {
-        let e = state.attitude.euler
+        let e = shownState.attitude.euler
         // Mouse-look (lookYaw) adds to the track heading, so orbit and look compose.
         let yaw = e.yaw + lookYaw
         let fwd = SIMD3(sin(yaw), cos(yaw), 0)
