@@ -44,6 +44,20 @@ extension AircraftSystemsLayout {
             feathering = true
             cowlFlaps = true
             batteryAmpHours = 35
+        case Seminole.id:
+            fuelPositions = [.off, .on, .crossfeed]
+            gravityFeed = false
+            carburettor = true
+            propellerLever = true
+            feathering = true
+            cowlFlaps = true
+            manualFlaps = true
+            vacuumPumps = true
+            combustionHeater = true
+            externalPowerplant = true                // `TwinPowerplant`
+            systemVolts = 14
+            batteryAmpHours = 35
+            tankCapacity = Seminole.fuelPerTankGallons.usable
         case "org.skyforge.sfn":
             apu = true
             wingAntiIce = true

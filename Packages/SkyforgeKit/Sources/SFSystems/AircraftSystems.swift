@@ -185,7 +185,7 @@ public struct AircraftSystems: Sendable, Equatable {
     public func isPowered(_ circuit: Circuit) -> Bool { isPowered && !pulledBreakers.contains(circuit) }
     /// The flight display and radios.
     public var avionicsPowered: Bool { avionics && isPowered(.avionics) }
-    public var flapsAvailable: Bool { isPowered(.flaps) && (!layout.hydraulics || hydraulicPressure > 1_500) }
+    public var flapsAvailable: Bool { layout.manualFlaps || isPowered(.flaps) && (!layout.hydraulics || hydraulicPressure > 1_500) }
     private var gearMotorAvailable: Bool { isPowered(.gear) && (!layout.hydraulics || hydraulicPressure > 1_500) }
     /// Gyro instruments have what they need to spin.
     public var gyrosAvailable: Bool { layout.vacuumPumps ? suction > 3.5 : avionicsPowered }

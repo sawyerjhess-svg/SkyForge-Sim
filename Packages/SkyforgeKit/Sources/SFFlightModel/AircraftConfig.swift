@@ -91,6 +91,8 @@ public struct AircraftConfig: Sendable, Codable, Equatable {
     public var stall: StallBehavior = .neutral
     /// When true, `ControlInputs.gear` extends/retracts the gear (contact and drag follow it).
     public var retractableGear: Bool = false
+    /// Flap lever positions as fractions of full travel, up first.
+    public var flapDetents: [Double] = [0, 0.5, 1]
 
     public var aspectRatio: Double { wingSpan * wingSpan / wingArea }
 

@@ -92,6 +92,8 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
         public var inertia = 1.75                     // kg m2, propeller and crankshaft
         /// Thrust left after the nacelle blocks part of the slipstream.
         public var installation = 0.90
+        /// Drag area (m2) of the cowl flap when fully open.
+        public var cowlFlapDragArea = 0.045
         public var rotation = 1.0                     // +1 clockwise from the cockpit
         public init() {}
     }
@@ -117,6 +119,8 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
     public private(set) var accumulator = 1.0
     /// Crank angle (rad), wrapped: spins the drawn propeller.
     public private(set) var angle = 0.0
+    private var coolingDrag = 0.0                             // N
+    private var cranked = 0.0                                 // s turning with fuel and spark before it fires
     private var induced = 0.0                                 // m/s
     private let stations: [(r: Double, twist: Double)]
 
@@ -237,7 +241,10 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
         manifoldPressure = manifold(throttle: c.throttle, rpm: rpm, pressure: air.pressure)
         let intakeTemp = air.temperature + (c.carburettorHeat ? 45 : 0)
         let mix = mixtureState(lever: c.mixture, density: air.density, hotAir: c.carburettorHeat)
-        firing = c.canFire && c.magnetos > 0 && mix.factor > 0.02 && rpm > 60
+        let burnable = c.canFire && c.magnetos > 0 && mix.factor > 0.02 && rpm > 60
+        // It catches after a few blades, and at once if it was already running.
+        cranked = burnable ? min(1, cranked + dt) : 0
+        firing = burnable && (firing || cranked > 0.7)
         let rev = rpm / 60
         let mapK = manifoldPressure / 1_000, ambK = air.pressure / 1_000
         var imep = 0.0
@@ -266,6 +273,7 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
         induced += (target - induced) * (1 - exp(-dt / 0.06))
         thrust = t * (t > 0 ? spec.installation : 1)
         propTorque = q
+        coolingDrag = 0.5 * air.density * pow(max(0, air.axialSpeed), 2) * spec.cowlFlapDragArea * c.cowlFlap
 
         // Crankshaft. Static friction (compression) holds a stopped engine until the air can turn it.
         var net = engineTorque - q
@@ -301,7 +309,7 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
     /// The force on the airframe from the last step.
     public var force: EngineForce {
         let area = Double.pi * spec.radius * spec.radius
-        return EngineForce(thrust: thrust, shaftTorque: propTorque, rotation: spec.rotation, slipstreamPressure: max(0, thrust / area))
+        return EngineForce(thrust: thrust - coolingDrag, shaftTorque: propTorque, rotation: spec.rotation, slipstreamPressure: max(0, thrust / area))
     }
 
     /// An engine already warm and settled at a throttle, for flights that start with engines running.
@@ -310,6 +318,7 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
         e.rpm = air.axialSpeed > 20 ? 2_300 : 1_000
         e.bladePitch = air.axialSpeed > 20 ? 18 : spec.finePitch
         e.cylinderHeadTemp = air.temperature + 130; e.oilTemp = air.temperature + 62; e.exhaustTemp = 900
+        e.firing = true; e.cranked = 1
         for _ in 0..<1_500 { e.advance(controls.sanitized, air: air, dt: 0.01) }
         return e
     }

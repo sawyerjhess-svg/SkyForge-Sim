@@ -13,6 +13,7 @@ public enum GaugePalette {
     public static let green = RGBA(hex: 0x2FBF4A)
     public static let yellow = RGBA(hex: 0xF2C230)
     public static let red = RGBA(hex: 0xE23A2E)
+    public static let blue = RGBA(hex: 0x3E8BFF)
     public static let sky = RGBA(hex: 0x2C7FD0)
     public static let skyHigh = RGBA(hex: 0x15508F)
     public static let ground = RGBA(hex: 0x7B4D22)
@@ -86,6 +87,8 @@ public enum SteamGauges {
         arcBand(&b, from: A(v.vs1), to: A(v.vno), inner: 0.86, outer: 0.95, P.green)
         arcBand(&b, from: A(v.vno), to: A(v.vne), inner: 0.86, outer: 0.95, P.yellow)
         tick(&b, A(v.vne), 0.74, 0.97, 0.035, P.red)
+        if let vmc = v.vmc { tick(&b, A(vmc), 0.74, 0.97, 0.035, P.red) }
+        if let vyse = v.vyse { tick(&b, A(vyse), 0.74, 0.97, 0.035, P.blue) }
         var s = 40.0
         while s <= 200 {
             let major = s.truncatingRemainder(dividingBy: 10) == 0
