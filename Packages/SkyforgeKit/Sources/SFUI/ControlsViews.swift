@@ -41,28 +41,23 @@ public struct TouchFlightControls: View {
 
     public var body: some View {
         let c = layout
-        VStack(spacing: 14 * c.scale) {
-            if c.showRudder {
-                rudderBar(c).frame(width: 240 * c.scale, height: 44 * c.scale)
-            }
-            HStack(alignment: .bottom, spacing: 16) {
-                if c.stickSide == .right {
-                    throttleLever(c)
+        HStack(alignment: .bottom, spacing: 16) {
+            if c.stickSide == .right {
+                throttleAndRudder(c)
+                Spacer(minLength: 0)
+                buttonCluster(c)
+                if !steersByTilt {
                     Spacer(minLength: 0)
-                    buttonCluster(c)
-                    if !steersByTilt {
-                        Spacer(minLength: 0)
-                        stickPad(c)
-                    }
-                } else {
-                    if !steersByTilt {
-                        stickPad(c)
-                        Spacer(minLength: 0)
-                    }
-                    buttonCluster(c)
-                    Spacer(minLength: 0)
-                    throttleLever(c)
+                    stickPad(c)
                 }
+            } else {
+                if !steersByTilt {
+                    stickPad(c)
+                    Spacer(minLength: 0)
+                }
+                buttonCluster(c)
+                Spacer(minLength: 0)
+                throttleAndRudder(c)
             }
         }
         .padding(24)
@@ -122,6 +117,20 @@ public struct TouchFlightControls: View {
             .accessibilityLabel("Control stick")
         }
         .frame(width: side, height: side)
+    }
+
+    /// The throttle at the screen edge with the rudder bar under it. The bar narrows when the screen has no room for
+    /// its full width; the layout priority sizes it before the button cluster.
+    private func throttleAndRudder(_ c: TouchLayout) -> some View {
+        VStack(alignment: c.stickSide == .right ? .leading : .trailing, spacing: 14 * c.scale) {
+            throttleLever(c)
+            if c.showRudder {
+                rudderBar(c)
+                    .frame(minWidth: 70 * c.scale, maxWidth: 200 * c.scale)
+                    .frame(height: 44 * c.scale)
+            }
+        }
+        .layoutPriority(2)
     }
 
     private func throttleLever(_ c: TouchLayout) -> some View {
