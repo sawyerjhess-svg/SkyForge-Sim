@@ -6,8 +6,10 @@ import Foundation
 public struct PFDOptions: Sendable, Equatable {
     public var selectedAltitudeFt: Double?
     public var selectedHeadingDeg: Double?
-    public init(selectedAltitudeFt: Double? = nil, selectedHeadingDeg: Double? = nil) {
-        self.selectedAltitudeFt = selectedAltitudeFt; self.selectedHeadingDeg = selectedHeadingDeg
+    /// Name at the top left: the display's own, or the aircraft's registration.
+    public var title = "SF-1000"
+    public init(selectedAltitudeFt: Double? = nil, selectedHeadingDeg: Double? = nil, title: String = "SF-1000") {
+        self.selectedAltitudeFt = selectedAltitudeFt; self.selectedHeadingDeg = selectedHeadingDeg; self.title = title
     }
 }
 
@@ -128,7 +130,7 @@ public enum PFD {
 
         // Top data strip.
         b.rect(0, height - 42, width, height, RGBA(hex: 0x111317, alpha: 0.92))
-        b.text("SF-1000", at: Point2(16, height - 31), size: 20, align: .left, P.marking.withAlpha(0.8))
+        b.text(o.title, at: Point2(16, height - 31), size: 20, align: .left, P.marking.withAlpha(0.8))
         b.text(String(format: "GS %3.0fKT", d.groundSpeedKt), at: Point2(cx - 170, height - 31), size: 20, P.marking)
         b.text(String(format: "FLAPS %2.0f°", d.flapsDegrees), at: Point2(cx + 170, height - 31), size: 20, P.marking)
         b.text(d.maxRPM == nil ? String(format: "PWR %3.0f%%", d.power * 100) : String(format: "RPM %4.0f", d.rpm),
