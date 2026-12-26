@@ -23,6 +23,18 @@ import SFWeather
         #expect(AudioModel.targetRPM(throttle: 0.5, trueAirspeed: 30, maxRPM: 2_700) < full)
     }
 
+    @Test func aStoppedEngineIsSilentAndCranksUpToIdle() {
+        var m = AudioModel()
+        func hear(_ share: Double?) -> (rpm: Double, gain: Double) {
+            _ = m.update(dt: 0.02, time: 0, state: Self.state(), outputs: Self.outputs(wow: true, tas: 0), inputs: ControlInputs(), weather: .clear, engineStart: share)
+            return (m.params.engineRPM, m.params.engineGain)
+        }
+        #expect(hear(0) == (0, 0))
+        let cranking = hear(0.25), idle = hear(1), running = hear(nil)
+        #expect(cranking.rpm == AudioModel.idleRPM / 4 && cranking.gain > 0 && cranking.gain < idle.gain)
+        #expect(abs(running.rpm - AudioModel.idleRPM) < 1 && abs(running.gain - idle.gain) < 0.001)
+    }
+
     @Test func rpmLagsThenConverges() {
         var m = AudioModel()
         var c = ControlInputs(); c.throttle = 1

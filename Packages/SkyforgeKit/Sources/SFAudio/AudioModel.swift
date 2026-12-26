@@ -94,9 +94,10 @@ public struct AudioModel: Sendable {
     }
 
     /// Advances the model by `dt` seconds and returns the one-shots raised in that step.
-    /// `time` is the simulation clock (used for gusts and thunder scheduling).
+    /// `time` is the simulation clock (used for gusts and thunder scheduling). `engineStart` is the engine's speed as a
+    /// share of idle while it starts, stops or stands still (0 = silent); nil while it runs.
     public mutating func update(dt: Double, time: Double, state s: AircraftState, outputs o: FlightOutputs,
-                                inputs c: ControlInputs, weather w: WeatherEffects, eventSeed: UInt64 = 1,
+                                inputs c: ControlInputs, weather w: WeatherEffects, engineStart: Double? = nil, eventSeed: UInt64 = 1,
                                 aircraft: AircraftSoundState? = nil) -> [AudioEvent] {
         var events: [AudioEvent] = []
         // Non-finite inputs (NaN throttle, inf dt...) must never reach the filters: NaN would persist forever.
@@ -128,6 +129,12 @@ public struct AudioModel: Sendable {
             rpm = first.rpm.isFinite ? first.rpm : rpm
             if a.engines.count > 1 { params.secondEngine = a.engines[1] }
             params.systems = a.systems
+        } else if let start = engineStart {
+            let share = start.isFinite ? min(max(start, 0), 1) : 0
+            rpm = Self.idleRPM * share
+            params.engineRPM = rpm
+            params.engineLoad = 0
+            params.engineGain = 0.55 * share.squareRoot()
         }
 
         // Wind: relative airflow plus ambient wind and gusts when parked or slow.

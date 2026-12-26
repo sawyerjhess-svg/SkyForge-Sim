@@ -2,6 +2,7 @@
 import Testing
 import Foundation
 @testable import SFRender
+import SFQuickFlight
 
 @Suite struct NightTests {
     // 2000-01-06 18:14 UTC was a new moon; 2000-01-21 04:40 UTC a full moon.
@@ -208,5 +209,20 @@ import Foundation
                                  verticalFOV: 1, viewport: SIMD2(1920, 1080), time: 0)
         #expect(u.view.x > u.view.y)
         #expect(NightShaders.source.contains("nt_cone_light") && NightShaders.source.contains("nt_sky_fragment"))
+    }
+
+    @Test func ownLightsFollowTheSwitchesAndTheAircraftsShape() {
+        let points = AircraftLightPoints(vertices: QuickFlightWorld.aircraftMesh().positions)
+        #expect(points.leftTip.y < -5 && points.rightTip.y > 5 && points.tail.x < -4 && points.top.z < -1.5 && points.nose.x > 2)
+        func kinds(_ on: AircraftLightSwitches, _ time: Double = 0) -> [LightKind] {
+            AircraftLights.fitted(on, at: points, time: time, position: .zero, toWorld: { $0 }).map(\.kind)
+        }
+        #expect(kinds(AircraftLightSwitches()).isEmpty)
+        #expect(kinds(AircraftLightSwitches(navigation: true)) == [.navRed, .navGreen, .navWhite])
+        #expect(kinds(AircraftLightSwitches(beacon: true), 0.1).count == 2 && kinds(AircraftLightSwitches(beacon: true), 0.5).isEmpty)
+        // Heading north (body x = ENU y): the red light stays on the left, which is west.
+        let north = AircraftLights.fitted(AircraftLightSwitches(navigation: true), at: points, time: 0, position: SIMD3(100, 0, 10),
+                                          toWorld: { SIMD3($0.y, $0.x, -$0.z) })
+        #expect(north[0].position.x < 95 && north[1].position.x > 105 && north[0].position.z > 10)
     }
 }

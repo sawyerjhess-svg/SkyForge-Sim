@@ -61,5 +61,16 @@ For each: Xbox, PlayStation (DualSense and DualShock), 8BitDo, and any other gen
 - [ ] Keyboard plus gamepad in flight: both act, and an analog stick is not cancelled by a held key.
 - [ ] Touch plus gamepad connected but idle: touch still flies the aircraft.
 
+## Aircraft systems tab and cold start
+
+- [ ] The slim handle on the side away from the throttle opens the tab with a tap or a pull, and closes it the same way.
+- [ ] The throttle, rudder and flaps still work while the tab is open.
+- [ ] Hub > Cold start opens on the runway with the engine silent, the propeller still, the displays dark and the tab open.
+- [ ] Following the arrow line at the top of the tab step by step starts the engine and ends with the parking brake.
+- [ ] The starter turns the propeller only while it is held, and scrolling the tab lets go of it.
+- [ ] Flight menu > "On the runway, everything off" does the same for the aircraft being flown, and is missing in lessons and missions.
+- [ ] At night the navigation, strobe, beacon, taxi and landing lights follow their switches.
+- [ ] VoiceOver reads the handle, each switch and its value, and a double tap on Starter turns it on and off.
+
 ## Notes
 Log each failing row with device, OS, build, and steps. Name the owning thread (touch, controller, flight hardware, keyboard and mouse, or verification).

@@ -26,6 +26,10 @@ extension AircraftSystemsLayout {
         switch c.id {
         case "org.skyforge.sf1":
             carburettor = true
+        case AircraftConfig.c172s.id:                // 28 V, four fuel positions less "off", which is a separate valve
+            tankCapacity = 26.5                      // 53 usable, both tanks
+            systemVolts = 28
+            vacuumPumps = true
         case "org.skyforge.sfa":                     // low wing: the pump must lift the fuel
             fuelPositions = [.off, .left, .right]
             gravityFeed = false

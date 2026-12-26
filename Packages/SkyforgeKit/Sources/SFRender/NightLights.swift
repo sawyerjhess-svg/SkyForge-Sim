@@ -307,6 +307,34 @@ public struct ConeLight: Sendable, Equatable {
     }
 }
 
+/// Where an aircraft's lights sit, in body axes (x forward, y right, z down): the extreme points of its own shape.
+public struct AircraftLightPoints: Sendable, Equatable {
+    public var leftTip = SIMD3<Float>(0, -5, 0), rightTip = SIMD3<Float>(0, 5, 0)
+    public var tail = SIMD3<Float>(-5, 0, 0), top = SIMD3<Float>(-4, 0, -2), nose = SIMD3<Float>(2, 0, 0)
+    public init() {}
+    public init(vertices: some Sequence<SIMD3<Float>>) {
+        var points: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)?
+        for v in vertices {
+            guard var p = points else { points = (v, v, v, v, v); continue }
+            if v.y < p.0.y { p.0 = v }
+            if v.y > p.1.y { p.1 = v }
+            if v.x < p.2.x { p.2 = v }
+            if v.z < p.3.z { p.3 = v }
+            if v.x > p.4.x { p.4 = v }
+            points = p
+        }
+        if let p = points { (leftTip, rightTip, tail, top, nose) = p }
+    }
+}
+
+/// Which of the player's aircraft lights are lit.
+public struct AircraftLightSwitches: Sendable, Equatable {
+    public var navigation = false, strobes = false, beacon = false, taxi = false, landing = false
+    public init(navigation: Bool = false, strobes: Bool = false, beacon: Bool = false, taxi: Bool = false, landing: Bool = false) {
+        self.navigation = navigation; self.strobes = strobes; self.beacon = beacon; self.taxi = taxi; self.landing = landing
+    }
+}
+
 /// Aircraft position lights at wing tips / tail.
 public enum AircraftLights {
     public static func navigation(leftTip: SIMD3<Float>, rightTip: SIMD3<Float>, tail: SIMD3<Float>, strobePhase: Float = 0) -> [NightLight] {
@@ -315,5 +343,33 @@ public enum AircraftLights {
          NightLight(position: tail, kind: .navWhite, direction: SIMD3(0, -1, 0)),
          NightLight(position: leftTip, kind: .strobe, phase: strobePhase),
          NightLight(position: rightTip, kind: .strobe, phase: strobePhase + 0.17)]
+    }
+
+    /// The player's own lights for the switches that are on. `toWorld` turns a body-axis vector into ENU.
+    /// The red beacon is lit for the first fifth of each second.
+    public static func fitted(_ on: AircraftLightSwitches, at points: AircraftLightPoints, time: Double,
+                              position: SIMD3<Float>, toWorld: (SIMD3<Float>) -> SIMD3<Float>) -> [NightLight] {
+        var out: [NightLight] = []
+        func add(_ p: SIMD3<Float>, _ kind: LightKind, _ direction: SIMD3<Float>, phase: Float = 0) {
+            out.append(NightLight(position: position + toWorld(p), kind: kind, direction: toWorld(direction), phase: phase))
+        }
+        let forward = SIMD3<Float>(1, 0, 0), up = SIMD3<Float>(0, 0, -1)
+        if on.navigation {
+            let slant = Float(0.5).squareRoot()
+            add(points.leftTip, .navRed, SIMD3(slant, -slant, 0))
+            add(points.rightTip, .navGreen, SIMD3(slant, slant, 0))
+            add(points.tail, .navWhite, -forward)
+        }
+        if on.strobes {
+            add(points.leftTip, .strobe, up)
+            add(points.rightTip, .strobe, up)
+        }
+        if on.beacon && time.truncatingRemainder(dividingBy: 1) < 0.2 {
+            add(points.top, .navRed, forward)
+            add(points.top, .navRed, -forward)
+        }
+        if on.taxi { add(points.nose, .carHead, forward) }
+        if on.landing { add(points.nose, .approach, forward) }
+        return out
     }
 }

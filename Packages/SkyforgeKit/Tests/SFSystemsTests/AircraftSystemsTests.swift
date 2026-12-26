@@ -291,4 +291,20 @@ import SFFlightModel
         s.update(bad, dt: .nan); s.update(bad, dt: 1); s.update(bad, dt: -1)
         #expect(s.engines[0].rpm.isFinite && s.volts.isFinite && s.engines[0].mixture == 1)
     }
+
+    @Test func startShareRisesFromSilenceToIdleThenEnds() {
+        for config in AircraftConfig.catalog {
+            let layout = AircraftSystemsLayout(config: config)
+            var s = AircraftSystems(coldAndDark: layout)
+            #expect(s.engineStartShare == 0 && AircraftSystems(ready: layout).engineStartShare == nil)
+            var turning = false, time = 0.0
+            while let next = s.nextStep, time < 300 {
+                #expect(s.panel.contains { $0.controls.contains { $0.id == next.control } }, "\(config.name): \(next.text)")
+                if let share = s.engineStartShare, share > 0, share < 1 { turning = true }
+                _ = followSteps(&s, limit: 0.5)
+                time += 0.5
+            }
+            #expect(turning && s.engineStartShare == nil, "\(config.name)")
+        }
+    }
 }
