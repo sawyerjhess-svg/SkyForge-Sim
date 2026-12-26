@@ -43,7 +43,7 @@ public enum WorldShaders {
         float4 runwayA;           // low threshold x, y (region metres), direction x, y (unit, toward the high end)
         float4 runwayB;           // length, width (m), low-end number (0 = none), 1 if a runway is drawn
         float4 airportRect;       // airport mask rectangle: centre x, y, half extent (region m), 1 if the mask is bound
-        float4 fogParams;         // x = fog extinction beyond the clear-air haze (1/m, 0 = none)
+        float4 fogParams;         // x = fog extinction beyond the clear-air haze (1/m, 0 = none), y = own propeller stillness, z = blade angle
     };
 
     struct BuildingVertex { packed_float3 position; char4 normal; uchar4 colour; packed_float2 uv; uchar4 style; };
@@ -2195,6 +2195,13 @@ public enum WorldShaders {
         float tip = smoothstep(0.895, 0.92, r) * (1.0 - smoothstep(0.95, 0.975, r));
         base = mix(base, float3(0.55, 0.45, 0.08), tip);
         alpha = mix(alpha, 0.10 * strobe, tip);
+        // Engine starting or stopped: the blur gives way to two solid blades at the propeller's angle.
+        if (u.fogParams.y > 0.0) {
+            float across = abs(sin(th - u.fogParams.z)) * r * 0.95;
+            float half_chord = 0.075 * smoothstep(0.05, 0.35, r) * (1.0 - 0.45 * smoothstep(0.5, 1.0, r));
+            float blade = (1.0 - smoothstep(half_chord - 0.006, half_chord + 0.006, across)) * (1.0 - smoothstep(0.985, 1.0, r));
+            alpha = mix(alpha, blade, u.fogParams.y);
+        }
         if (r < 0.12) { alpha = 1.0; base = float3(0.25, 0.25, 0.26); }                  // spinner
         float3 n = normalize(in.normal);
         float3 dir = normalize(in.rel);
