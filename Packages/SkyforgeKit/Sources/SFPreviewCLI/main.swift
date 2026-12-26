@@ -3,6 +3,7 @@
 //   sfpreview --version
 //   sfpreview icon <out.png> <size>
 //   sfpreview instruments <sixpack|pfd> <out.png> [width]
+//   sfpreview aircraft <id> <out folder>
 //   sfpreview sky <out.png> <sunElevationDeg> [width] [yawDeg] [viewHeightKm]
 //   sfpreview --scene <name> [--time <preset>] [--seed <n>] [--width W --height H] [--ss N] --out <file.png>
 import Foundation
@@ -49,6 +50,13 @@ if args.first == "instruments" {
     print(String(format: "sfpreview: instruments %@ -> %@ (%d primitives, %.2fs) IAS %.1f ALT %.0f VS %.0f pitch %.1f roll %.1f hdg %.0f turn %.2f ball %.2f rpm %.0f",
                  args[1], args[2], list.primitiveCount, Date().timeIntervalSince(start), data.indicatedAirspeedKt, data.indicatedAltitudeFt,
                  data.verticalSpeedFpm, data.pitchDeg, data.rollDeg, data.headingDeg, data.turnRateDegPerSec, data.slipBall, data.rpm))
+    exit(0)
+}
+
+if args.first == "aircraft" {
+    guard args.count == 3, args[1] == "org.skyforge.pa44" else { fail("usage: sfpreview aircraft org.skyforge.pa44 <out folder>") }
+    do { try AircraftExport.write(SeminoleModel.build(), to: URL(fileURLWithPath: args[2])) }
+    catch { fail("sfpreview: cannot write \(args[2]): \(error)", code: 1) }
     exit(0)
 }
 
