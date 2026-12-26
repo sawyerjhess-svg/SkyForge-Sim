@@ -44,11 +44,9 @@ import SFInput
         let p0 = s.state.positionNED
         func run(_ s: QuickFlightSession) -> Double { let d = s.state.positionNED - p0; return (d.x * d.x + d.y * d.y).squareRoot() / 0.3048 }
         hold(&s, seconds: 40, throttle: 1, pitch: 0) { $0.data.indicatedAirspeedKt >= Seminole.vr }
-        let ground = run(s), t = s.time
         let h0 = s.heightAboveGround
         hold(&s, seconds: 20, throttle: 1, pitch: 8) { $0.heightAboveGround - h0 > 15.24 }
         let over50 = run(s)
-        print("SEMINOLE takeoff: rotate at", Int(ground), "ft,", String(format: "%.1f s, 50 ft at", t), Int(over50), "ft", s.data.indicatedAirspeedKt)
         #expect((1_500...2_800).contains(over50), "over 50 ft in \(over50) ft; published 2,200")
     }
 
@@ -74,7 +72,6 @@ import SFInput
         let z2 = s.state.altitude, t2 = s.time
         hold(&s, seconds: 20, throttle: 1, bank: 3, speed: 88)
         let feathered = (s.state.altitude - z2) / 0.3048 / (s.time - t2) * 60
-        print("SEMINOLE climb: both", Int(both), "windmilling", Int(windmill), "feathered", Int(feathered), "at", Int(s.state.altitude / 0.3048), "ft ias", s.data.indicatedAirspeedKt, "rudder", s.inputs.rudder)
         #expect((1_150...1_500).contains(both), "both engines \(both); published 1,340")
         #expect((100...330).contains(feathered), "one engine \(feathered); published 212")
         #expect(feathered - windmill > 90)
@@ -95,7 +92,6 @@ import SFInput
             }
             for _ in 0..<240 { s.step() }
         }
-        print("SEMINOLE start:", steps.joined(separator: " > "))
         #expect(s.systems.nextStep == nil, "stuck at \(String(describing: s.systems.nextStep))")
         #expect(s.powerplant!.engines.allSatisfy { $0.firing && $0.rpm > 600 && $0.rpm < 1_100 }, "\(s.powerplant!.engines.map(\.rpm))")
         #expect(s.data.volts > 13 && s.data.suction > 3.5)
@@ -155,7 +151,6 @@ import SFInput
             c.aileron = max(-1, min(1, -0.06 * s.data.rollDeg - 0.5 * s.state.bodyRates.x)); c.rudder = 0
             s.setInputs(c); s.step()
         }
-        print("SEMINOLE cruise 7,000 ft:", s.data.trueAirspeedKt, "kt; engines", s.data.engines.map { "\(Int($0.rpm)) rpm \($0.manifoldInHg) in \($0.fuelFlowGPH) gph" }, "thrust", s.lastOutputs!.thrust, "alpha", s.lastOutputs!.alpha * 57.3, "beta", s.lastOutputs!.beta, "gear", s.inputs.gear, "alt", s.state.altitude, "elev", s.inputs.elevator, "vz", s.state.velocityNED.z, "roll", s.data.rollDeg)
         #expect(abs(s.data.trueAirspeedKt - 162) < 8)
     }
 }
