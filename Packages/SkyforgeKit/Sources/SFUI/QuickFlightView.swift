@@ -475,11 +475,8 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     private func refreshCockpitScreens() {
         guard !pfdBusy, let first = cockpitScreens.first else { return }
         pfdBusy = true
-        var due = [first]
-        if cockpitScreens.count > 1 {
-            nextScreen = nextScreen % (cockpitScreens.count - 1) + 1
-            due.append(cockpitScreens[nextScreen])
-        }
+        if cockpitScreens.count > 1 { nextScreen = nextScreen % (cockpitScreens.count - 1) + 1 }
+        let due = cockpitScreens.count > 1 ? [first, cockpitScreens[nextScreen]] : [first]
         let flight = session, title = registration
         Task.detached(priority: .userInitiated) {
             for s in due {
