@@ -21,6 +21,26 @@ public enum MissionCatalog {
         ],
         parTime: 300, timeLimit: 720, areaRadius: 20_000)
 
+    /// The flight that goes with the first ground school lesson. It starts in the air, already at the height to hold.
+    /// The limits are the FAA private pilot ones for straight-and-level flight: 200 ft, 20 degrees and 10 knots.
+    /// The start is 8 km before the runway so that the whole flight stays well clear of the hills past Monterey.
+    public static let straightAndLevel = MissionDefinition(
+        id: "straight-and-level", title: "Straight and Level", category: .training,
+        briefing: "Hold your height, heading and speed. Then slow down and speed up again without climbing or sinking.",
+        difficulty: 1, recommendedAircraft: AircraftCatalog.sf1Trainer.id, allowedRoles: [.lightTrainer],
+        spawn: MissionSpawn(along: -8_000, up: 900),
+        objectives: [
+            MissionObjective(id: "cruise", title: "Hold 90 knots, straight and level", kind: .holdLevel(levelHold(knots: 90, seconds: 30))),
+            MissionObjective(id: "slow", title: "Slow to 70 knots, same height", kind: .holdLevel(levelHold(knots: 70, seconds: 20))),
+            MissionObjective(id: "speed-up", title: "Back to 90 knots, same height", kind: .holdLevel(levelHold(knots: 90, seconds: 20))),
+        ],
+        parTime: 210, timeLimit: 480, areaRadius: 30_000, unlock: .mission("first-flight"))
+
+    private static func levelHold(knots: Double, seconds: Double) -> LevelHold {
+        LevelHold(up: 900, altitudeTolerance: 200 * Conv.feetToMetres, headingToleranceDeg: 20,
+                  airspeed: knots * Conv.knotsToMS, airspeedTolerance: 10 * Conv.knotsToMS, hold: seconds)
+    }
+
     public static let patternLanding = MissionDefinition(
         id: "pattern-landing", title: "Traffic Pattern", category: .landing,
         briefing: "Fly a left-hand rectangular circuit at 1,000 ft and land on the runway. Capture the three-degree path on final.",
@@ -395,5 +415,5 @@ public enum MissionCatalog {
     public static func mission(id: String) -> MissionDefinition? { all.first { $0.id == id } }
     public static func missions(in category: MissionCategory) -> [MissionDefinition] { all.filter { $0.category == category } }
 
-    public static let all: [MissionDefinition] = [firstFlight, patternLanding, precisionLanding, wingman, intercept, gunnery, lowLevel, dogfight, coastalSurvey, twinBandits, bushStrip, airportTour, valleyRun, waterDropRun, rescuePickup, airshowLoop, radarIntercept, twoShipDefence, ifrApproach, cargoRun, engineOutLanding, scooperFirefight, gateRun, aileronRollPractice, sarGridSearch, sarMedevacStrip, sarTwoSurvivors, boomRefuel, formationEscort]
+    public static let all: [MissionDefinition] = [firstFlight, straightAndLevel, patternLanding, precisionLanding, wingman, intercept, gunnery, lowLevel, dogfight, coastalSurvey, twinBandits, bushStrip, airportTour, valleyRun, waterDropRun, rescuePickup, airshowLoop, radarIntercept, twoShipDefence, ifrApproach, cargoRun, engineOutLanding, scooperFirefight, gateRun, aileronRollPractice, sarGridSearch, sarMedevacStrip, sarTwoSurvivors, boomRefuel, formationEscort]
 }

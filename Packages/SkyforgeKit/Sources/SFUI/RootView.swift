@@ -78,7 +78,7 @@ public struct SkyforgeRootView: View {
                         .buttonStyle(.plain)
                         Divider().padding(.leading, 60)
                         NavigationLink {
-                            FlightSchoolView(onStart: startLesson)
+                            FlightSchoolView(isFlying: showingFlight, onStart: startLesson)
                         } label: {
                             SFHubRowLabel(title: "Flight school", subtitle: "Lessons and checkrides, in order", symbol: "book.closed")
                         }

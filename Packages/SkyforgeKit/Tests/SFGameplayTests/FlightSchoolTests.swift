@@ -65,6 +65,7 @@ private func failingResult(_ m: MissionDefinition, reason: String? = "Hard landi
         var progress = FlightSchoolProgress()
         for lesson in FlightSchoolCurriculum.lessons {
             let mission = MissionCatalog.mission(id: lesson.missionID)!
+            if let ground = lesson.groundLesson { progress.recordQuiz(ground, correct: ground.quiz.count) }
             let verdict = progress.record(lesson: lesson, result: passingResult(mission))
             #expect(verdict?.passed == true, "\(lesson.id) should pass")
         }
@@ -76,10 +77,11 @@ private func failingResult(_ m: MissionDefinition, reason: String? = "Hard landi
     @Test func failedCheckrideGrantsNothingAndCountsAttempt() {
         var progress = FlightSchoolProgress()
         let course = FlightSchoolCurriculum.lessons
-        for lesson in course.prefix(3) {
+        let checkride = course.first { $0.id == "fs-ppl-checkride" }!
+        for lesson in course.prefix(while: { $0.id != checkride.id }) {
+            if let ground = lesson.groundLesson { progress.recordQuiz(ground, correct: ground.quiz.count) }
             progress.record(lesson: lesson, result: passingResult(MissionCatalog.mission(id: lesson.missionID)!))
         }
-        let checkride = course[3]
         let mission = MissionCatalog.mission(id: checkride.missionID)!
         let verdict = progress.record(lesson: checkride, result: failingResult(mission))
         #expect(verdict?.passed == false)

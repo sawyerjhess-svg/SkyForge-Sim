@@ -126,6 +126,7 @@ public struct MissionHUDView: View {
                     Text(hud.timeText).monospacedDigit()
                 }
                 ProgressView(value: hud.objectiveProgress)
+                if let coaching = hud.coaching { Text(coaching).font(.subheadline) }
             }
             if !hud.warnings.isEmpty {
                 Text(hud.warnings.map(\.callout).joined(separator: "  ")).font(.title3.bold()).foregroundStyle(.red)

@@ -32,6 +32,8 @@ public extension UnlockRequirement {
 
 public struct GameplayHUD: Sendable, Equatable {
     public var objectiveTitle: String?
+    /// Live advice for the current objective, such as "Climb 240 ft". Nil when the objective gives none.
+    public var coaching: String? = nil
     public var objectiveNumber: Int
     public var objectiveCount: Int
     public var objectiveProgress: Double
@@ -80,6 +82,7 @@ public extension GameplayDirector {
         }
         return GameplayHUD(
             objectiveTitle: runtime?.currentObjective?.title,
+            coaching: runtime?.coaching,
             objectiveNumber: min((runtime?.objectiveIndex ?? 0) + 1, runtime?.mission.objectives.count ?? 0),
             objectiveCount: runtime?.mission.objectives.count ?? 0,
             objectiveProgress: runtime?.progress ?? 0,
