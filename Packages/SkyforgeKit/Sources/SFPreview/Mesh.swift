@@ -11,6 +11,10 @@ public enum Material: UInt8, Sendable {
     case airframe = 10, airSurface = 11, metal = 12
     /// Building walls (procedural windows, storeys and cladding per pixel) and roofs (roofing detail).
     case wall = 14, roof = 15
+    /// Detailed aircraft (`AircraftModel`): `skin` is painted metal in the vertex colour, `canopy` see-through glazing,
+    /// `cabin` interior trim. No position-dependent livery is added. `skin` and `cabin` read the vertex field as
+    /// surface data: 0 … 1 is roughness (0 = the material's default) and a negative value is occlusion (−1 = fully hidden).
+    case skin = 16, canopy = 17, cabin = 18
 }
 
 public struct TriangleSoup: Sendable {

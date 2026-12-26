@@ -499,6 +499,9 @@ public struct QuickFlightSession: Sendable {
     public var gearDownBelowSpeed: Double?
     /// Landing-gear travel: `inputs.gear` follows its position over time for retractable aircraft.
     public private(set) var gearActuator = GearActuator()
+    /// Where the flaps are (0 … 1); `inputs.flaps` is where the lever asks them to be.
+    public private(set) var flapPosition = 0.0
+    public var flapsMoving: Bool { abs(flapPosition - inputs.flaps) > 1e-6 && systems.flapsAvailable }
     /// Lowest point of the gear below the centre of gravity (m).
     public var gearHeight: Double { aircraft.gear.map { $0.position.z }.max() ?? 1.25 }
 
@@ -538,6 +541,8 @@ public struct QuickFlightSession: Sendable {
             inputs = trim.inputs
         }
         gearActuator = GearActuator(position: inputs.gear)
+        flapPosition = inputs.flaps
+        instruments.airspeedCalibration = aircraft.airspeedCalibration
         instruments.data.maxFlapsDeg = aircraft.flapMax * 180 / .pi
         instruments.data.maxRPM = aircraft.propulsion?.kind == .turbojet ? nil : aircraft.maxRPM
         instruments.data.gear = aircraft.retractableGear ? inputs.gear : nil
@@ -548,11 +553,22 @@ public struct QuickFlightSession: Sendable {
     public var data: InstrumentData { instruments.data }
     /// Speeds marked on the airspeed instruments.
     public mutating func setSpeeds(_ v: VSpeeds) { instruments.data.speeds = v }
-    /// Aircraft position in world coordinates (x east, y north, z up).
-    public var positionENU: SIMD3<Double> { SIMD3(state.positionNED.y, state.positionNED.x, -state.positionNED.z) }
-    /// Columns of the body (x fwd, y right, z down) → world ENU rotation.
+    /// The state at this instant. The simulation runs in fixed steps that don't line up with screen frames, so what is
+    /// drawn is carried on by the part of a step that is still to come. Without this the picture judders.
+    private var shownState: AircraftState {
+        guard accumulator > 0, !crashed else { return state }
+        var s = state
+        s.positionNED += state.velocityNED * accumulator
+        let w = state.bodyRates, rate = (w * w).sum().squareRoot()
+        if rate > 1e-9 { s.attitude = (state.attitude * Quaternion(axis: w / rate, angle: rate * accumulator)).normalized }
+        return s
+    }
+    /// Aircraft position in world coordinates (x east, y north, z up), as shown on the screen.
+    public var positionENU: SIMD3<Double> { let p = shownState.positionNED; return SIMD3(p.y, p.x, -p.z) }
+    /// Columns of the body (x fwd, y right, z down) → world ENU rotation, as shown on the screen.
     public var bodyToENUColumns: (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) {
-        func enu(_ b: SIMD3<Double>) -> SIMD3<Double> { let n = state.attitude.rotate(b); return SIMD3(n.y, n.x, -n.z) }
+        let q = shownState.attitude
+        func enu(_ b: SIMD3<Double>) -> SIMD3<Double> { let n = q.rotate(b); return SIMD3(n.y, n.x, -n.z) }
         return (enu(SIMD3(1, 0, 0)), enu(SIMD3(0, 1, 0)), enu(SIMD3(0, 0, 1)))
     }
     public var heightAboveGround: Double {
@@ -577,7 +593,8 @@ public struct QuickFlightSession: Sendable {
         inputs.brakes = max(0, out.axes[.brakes] ?? 0)
         let flapEvent = out.actions.contains(.flapsDown) || out.actions.contains(.flapsUp)
         if flapEvent && !lastFlapAction && systems.flapsAvailable {
-            inputs.flaps = max(0, min(1, inputs.flaps + (out.actions.contains(.flapsDown) ? 0.5 : -0.5)))
+            let stops = aircraft.flapDetents, now = inputs.flaps
+            inputs.flaps = out.actions.contains(.flapsDown) ? (stops.first { $0 > now + 0.01 } ?? now) : (stops.last { $0 < now - 0.01 } ?? now)
         }
         lastFlapAction = flapEvent
         accumulator = min(accumulator + realDt, 8 * Self.dt)
@@ -621,8 +638,14 @@ public struct QuickFlightSession: Sendable {
             inputs.gear = gearActuator.update(commandDown: commandDown, dt: Self.dt)
             o = model.outputs(state, inputs: inputs, environment: environment)
         }
+        // `inputs.flaps` is the lever; the flaps follow at the speed of their motor.
+        if aircraft.flapTravelTime > 0 {
+            let step = Self.dt / aircraft.flapTravelTime, d = inputs.flaps - flapPosition
+            if systems.flapsAvailable { flapPosition = abs(d) <= step ? inputs.flaps : flapPosition + (d > 0 ? step : -step) }
+        } else { flapPosition = inputs.flaps }
         var applied = inputs
-        if let filter = inputFilter { applied = filter(inputs, state, o); o = model.outputs(state, inputs: applied, environment: environment) }
+        applied.flaps = flapPosition
+        if let filter = inputFilter { applied = filter(applied, state, o); o = model.outputs(state, inputs: applied, environment: environment) }
         if systems.parkingBrake { applied.brakes = 1 }
         lastOutputs = o
         let air = ISA.state(geometricAltitude: state.altitude + environment.originHeight, temperatureOffset: environment.temperatureOffset)
@@ -658,6 +681,7 @@ public struct QuickFlightSession: Sendable {
     public mutating func place(state s: AircraftState, inputs i: ControlInputs) {
         state = s
         inputs = i.sanitized
+        flapPosition = inputs.flaps
         keepGivenInputs()
         systems.settle(altitudeFt: s.altitude / 0.3048)
         gearActuator = GearActuator(position: inputs.gear, travelTime: gearActuator.travelTime)
@@ -682,7 +706,7 @@ public struct QuickFlightSession: Sendable {
     /// Chase camera: behind and above the aircraft along its track, looking slightly ahead.
     /// `orbit` swings the camera around the aircraft (radians, 0 = directly behind).
     public func chaseCamera(distance: Double = 22, height: Double = 5, orbit: Double = 0) -> (position: SIMD3<Double>, target: SIMD3<Double>) {
-        let e = state.attitude.euler
+        let e = shownState.attitude.euler
         // Mouse-look (lookYaw) adds to the track heading, so orbit and look compose.
         let yaw = e.yaw + lookYaw
         let fwd = SIMD3(sin(yaw), cos(yaw), 0)

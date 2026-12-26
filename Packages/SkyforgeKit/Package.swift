@@ -26,7 +26,7 @@ let package = Package(
         .target(name: "SFTerrainCore", dependencies: ["SFMath", "SFContent"], resources: [.copy("Resources")]),
         .target(name: "SFWorldGen", dependencies: ["SFMath", "SFTerrainCore"]),
         .target(name: "SFOriginalWorld", dependencies: ["SFMath"]),
-        .target(name: "SFPreview", dependencies: ["SFMath", "SFTerrainCore", "SFWorldGen", "SFAtmosphere", "SFImagery"]),
+        .target(name: "SFPreview", dependencies: ["SFMath", "SFFlightModel", "SFTerrainCore", "SFWorldGen", "SFAtmosphere", "SFImagery"]),
         .target(name: "SFContent", dependencies: ["SFMath", .product(name: "Crypto", package: "swift-crypto")], swiftSettings: [.define("SCENERY_BACKGROUND_ASSETS")]),
         .target(name: "SFInput", dependencies: ["SFMath"]),
         // Settings model: graphics, performance, audio, controls, gameplay, HUD, units, accessibility. Pure Swift.
@@ -51,11 +51,11 @@ let package = Package(
         .target(name: "SFReplay"),
         .target(name: "SFSim", dependencies: ["SFMath", "SFAtmosphere", "SFFlightModel", "SFSystems", "SFWeather", "SFInput"]),
         // Apple-only code inside #if canImport(...) so these compile empty on Linux
-        .target(name: "SFRender", dependencies: ["SFPerf", "SFMath", "SFSim", "SFWeather", "SFTerrainCore", "SFWorldGen", "SFAtmosphere", "SFPreview", "SFQuickFlight"]),
-        .target(name: "SFAudio", dependencies: ["SFSim", "SFMath", "SFFlightModel", "SFWeather"]),
+        .target(name: "SFRender", dependencies: ["SFPerf", "SFMath", "SFFlightModel", "SFSim", "SFWeather", "SFTerrainCore", "SFWorldGen", "SFAtmosphere", "SFPreview", "SFQuickFlight"]),
+        .target(name: "SFAudio", dependencies: ["SFSim", "SFSystems", "SFMath", "SFFlightModel", "SFWeather"]),
         .target(name: "SFPlatform", dependencies: ["SFSim", "SFInput"]),
         .target(name: "SFUI", dependencies: ["SFSim", "SFSystems", "SFRender", "SFWorldGen", "SFPerf", "SFAudio", "SFPlatform", "SFNavData", "SFContent", "SFInstruments", "SFInput", "SFSettings", "SFQuickFlight", "SFAtmosphere", "SFWeather", "SFImagery", "SFFlightModel", "SFGameplay", "SFGameplayUI", "SFCareer", "SFTraffic", "SFATC", "SFTutorial", "SFNetcode"]),
-        .executableTarget(name: "SFPreviewCLI", dependencies: ["SFPreview", "SFInstruments", "SFAtmosphere", "SFQuickFlight", "SFImagery", "SFContent", "SFWorldGen", "SFTerrainCore", "SFMath"]),
+        .executableTarget(name: "SFPreviewCLI", dependencies: ["SFFlightModel", "SFPreview", "SFInstruments", "SFAtmosphere", "SFQuickFlight", "SFImagery", "SFContent", "SFWorldGen", "SFTerrainCore", "SFMath"]),
         // Tests (Swift Testing)
         .testTarget(name: "SFCareerTests", dependencies: ["SFCareer", "SFMath"]),
         .testTarget(name: "SFNetcodeTests", dependencies: ["SFNetcode"]),
@@ -80,7 +80,7 @@ let package = Package(
         .testTarget(name: "SFQuickFlightTests", dependencies: ["SFQuickFlight", "SFSystems", "SFInstruments", "SFWeather", "SFAtmosphere", "SFFlightModel", "SFInput", "SFPreview", "SFImagery", "SFContent"]),
         .testTarget(name: "SFGameplayTests", dependencies: ["SFGameplay", "SFInstruments", "SFQuickFlight", "SFFlightModel", "SFAtmosphere", "SFMath", "SFCareer"]),
         .testTarget(name: "SFCarrierTests", dependencies: ["SFCarrier"]),
-        .testTarget(name: "SFAudioTests", dependencies: ["SFAudio", "SFFlightModel", "SFWeather"]),
+        .testTarget(name: "SFAudioTests", dependencies: ["SFAudio", "SFSystems", "SFFlightModel", "SFWeather"]),
         .testTarget(name: "SFTrafficTests", dependencies: ["SFTraffic", "SFFlightModel", "SFAtmosphere", "SFMath"]),
         .testTarget(name: "SFATCTests", dependencies: ["SFATC", "SFTraffic", "SFFlightModel"]),
         .testTarget(name: "SFReplayTests", dependencies: ["SFReplay"]),

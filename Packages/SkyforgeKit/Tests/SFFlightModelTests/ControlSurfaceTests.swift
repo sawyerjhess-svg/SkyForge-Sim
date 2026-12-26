@@ -23,9 +23,9 @@ import Foundation
         #expect(nose.elevator == config.elevatorMax)
     }
 
-    @Test func rightYawMovesTheRudderTrailingEdgeLeft() {
+    @Test func rightYawMovesTheRudderTrailingEdgeRight() {
         let angles = ControlSurfaces.angles(for: ControlInputs(rudder: 1), config: config)
-        #expect(angles.rudder == -config.rudderMax)
+        #expect(angles.rudder == config.rudderMax)
     }
 
     @Test func flapsFollowTheLeverUpToTheFullAngle() {
@@ -39,7 +39,7 @@ import Foundation
         let far = ControlSurfaces.angles(for: ControlInputs(elevator: 7, aileron: -3, rudder: 9), config: config)
         #expect(far.elevator == -config.elevatorMax)
         #expect(far.leftAileron == -config.aileronMax)
-        #expect(far.rudder == -config.rudderMax)
+        #expect(far.rudder == config.rudderMax)
     }
 
     @Test func nonFiniteInputsCountAsNeutral() {

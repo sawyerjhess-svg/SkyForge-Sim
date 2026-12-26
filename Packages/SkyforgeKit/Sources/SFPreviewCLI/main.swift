@@ -2,8 +2,9 @@
 // sfpreview: CPU preview renderer CLI (§8.6).
 //   sfpreview --version
 //   sfpreview icon <out.png> <size>
-//   sfpreview instruments <sixpack|pfd> <out.png> [width]
+//   sfpreview instruments <sixpack|pfd|pfd43|mfd|standby> <out.png> [width]
 //   sfpreview sky <out.png> <sunElevationDeg> [width] [yawDeg] [viewHeightKm]
+//   sfpreview aircraft <fleet id> <out-dir>          (model.json + model.bin for the web preview)
 //   sfpreview --scene <name> [--time <preset>] [--seed <n>] [--width W --height H] [--ss N] --out <file.png>
 import Foundation
 import SFPreview
@@ -34,13 +35,21 @@ if args.first == "icon" {
 }
 
 if args.first == "instruments" {
-    guard args.count >= 3, ["sixpack", "pfd"].contains(args[1]) else { fail("usage: sfpreview instruments <sixpack|pfd> <out.png> [width]") }
+    guard args.count >= 3, ["sixpack", "pfd", "pfd43", "mfd", "standby"].contains(args[1]) else { fail("usage: sfpreview instruments <sixpack|pfd|pfd43|mfd|standby> <out.png> [width]") }
     let start = Date()
     let data = InstrumentScenario.climbingTurn()
     let list: DrawList
     let aspect: Double
     if args[1] == "sixpack" { list = SteamGauges.sixPack(data); aspect = 1_000.0 / 1_500 }
-    else { list = PFD.draw(data, options: PFDOptions(selectedAltitudeFt: 3_500, selectedHeadingDeg: 90)); aspect = 800.0 / 1_280 }
+    else if args[1] == "standby" { list = StandbyInstrument.draw(data); aspect = 1 }
+    else if args[1] == "pfd43" { list = PFD.draw(data, options: PFDOptions(title: "N72SKY"), width: 1_000, height: 750); aspect = 0.75 }
+    else if args[1] == "mfd" {
+        var r = DisplayReadings(), e = EngineReadings()
+        e.rpm = 2_430; e.fuelFlowGPH = 9.6; e.oilPressurePSI = 71; e.oilTemperatureF = 188; e.headTemperatureF = 352
+        r.engines = [e]; r.fuel = [24.1, 21.7]; r.volts = 28.0; r.amps = 2; r.suction = 5.1; r.time = 1_284; r.trackDeg = data.headingDeg + 6
+        r.runway = (Point2(2_600, 900), Point2(3_300, 2_500)); r.windFromDeg = 240; r.windKt = 9
+        list = MultiFunctionDisplay.draw(data, r); aspect = 0.75
+    } else { list = PFD.draw(data, options: PFDOptions(selectedAltitudeFt: 3_500, selectedHeadingDeg: 90)); aspect = 800.0 / 1_280 }
     let w = args.count > 3 ? Int(args[3]) ?? 1_500 : 1_500
     let h = Int((Double(w) * aspect).rounded())
     let img = Raster2D.render(list, width: w, height: h)
@@ -49,6 +58,14 @@ if args.first == "instruments" {
     print(String(format: "sfpreview: instruments %@ -> %@ (%d primitives, %.2fs) IAS %.1f ALT %.0f VS %.0f pitch %.1f roll %.1f hdg %.0f turn %.2f ball %.2f rpm %.0f",
                  args[1], args[2], list.primitiveCount, Date().timeIntervalSince(start), data.indicatedAirspeedKt, data.indicatedAltitudeFt,
                  data.verticalSpeedFpm, data.pitchDeg, data.rollDeg, data.headingDeg, data.turnRateDegPerSec, data.slipBall, data.rpm))
+    exit(0)
+}
+
+if args.first == "aircraft" {
+    guard args.count == 3, let model = QuickFlightWorld.aircraftModel(for: args[1]) else { fail("usage: sfpreview aircraft <fleet id> <out-dir>") }
+    do { try AircraftExport.write(model, to: URL(fileURLWithPath: args[2])) }
+    catch { fail("sfpreview: cannot write \(args[2]): \(error)", code: 1) }
+    print("sfpreview: \(model.id) \(model.triangleCount) triangles, \(model.exteriorParts.count + model.cabinParts.count) moving parts")
     exit(0)
 }
 

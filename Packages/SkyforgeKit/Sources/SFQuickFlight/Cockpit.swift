@@ -45,7 +45,7 @@ public enum Cockpit {
     }
 
     /// The pilot's view axes in body axes.
-    static func axes(_ look: HeadLook, mouseYaw: Double = 0, mousePitch: Double = 0) -> (forward: SIMD3<Double>, right: SIMD3<Double>, up: SIMD3<Double>) {
+    static func axes(_ look: HeadLook, mouseYaw: Double = 0, mousePitch: Double = 0, lookDown: Double = Cockpit.lookDown) -> (forward: SIMD3<Double>, right: SIMD3<Double>, up: SIMD3<Double>) {
         let yaw = min(HeadLook.maxYaw, max(-HeadLook.maxYaw, look.yaw + mouseYaw))
         let down = lookDown - min(HeadLook.maxUp, max(-HeadLook.maxDown, look.pitch + mousePitch))
         return (SIMD3(cos(down) * cos(yaw), cos(down) * sin(yaw), sin(down)), SIMD3(-sin(yaw), cos(yaw), 0),
@@ -352,11 +352,11 @@ public enum Cockpit {
 extension QuickFlightSession {
     /// In-cockpit camera: eye position, a look-at target and the up vector (banks with the aircraft).
     /// `look` turns the pilot's head from the default view; mouse-look adds to it.
-    public func cockpitCamera(look: HeadLook = HeadLook()) -> (position: SIMD3<Double>, target: SIMD3<Double>, up: SIMD3<Double>) {
+    public func cockpitCamera(look: HeadLook = HeadLook(), view: CockpitView = .standard) -> (position: SIMD3<Double>, target: SIMD3<Double>, up: SIMD3<Double>) {
         let c = bodyToENUColumns
         func toENU(_ b: SIMD3<Double>) -> SIMD3<Double> { c.0 * b.x + c.1 * b.y + c.2 * b.z }
-        let eye = positionENU + toENU(Cockpit.eye)
-        let a = Cockpit.axes(look, mouseYaw: lookYaw, mousePitch: lookPitch)
+        let eye = positionENU + toENU(view.eye)
+        let a = Cockpit.axes(look, mouseYaw: lookYaw, mousePitch: lookPitch, lookDown: view.lookDown)
         return (eye, eye + toENU(a.forward) * 50, toENU(a.up))
     }
 }
