@@ -80,6 +80,9 @@ public struct EngineSystems: Sendable, Equatable {
     public internal(set) var rpm = 0.0
     var lineFuel = 0.0                       // fuel between the selector and the engine, 0 … 1
     var fireTimer = 0.0
+    /// Manifold pressure (inHg) and exhaust temperature (°F) from an outside engine model; nil without one.
+    public internal(set) var manifoldPressure: Double?
+    public internal(set) var exhaustTemperature: Double?
     var reportedFlow = 0.0                   // US gallons an hour, from an outside engine model
     public internal(set) var oilPressure = 0.0     // psi
     public internal(set) var oilTemperature = 59.0 // °F
@@ -185,7 +188,7 @@ public struct AircraftSystems: Sendable, Equatable {
     public func isPowered(_ circuit: Circuit) -> Bool { isPowered && !pulledBreakers.contains(circuit) }
     /// The flight display and radios.
     public var avionicsPowered: Bool { avionics && isPowered(.avionics) }
-    public var flapsAvailable: Bool { isPowered(.flaps) && (!layout.hydraulics || hydraulicPressure > 1_500) }
+    public var flapsAvailable: Bool { layout.manualFlaps || isPowered(.flaps) && (!layout.hydraulics || hydraulicPressure > 1_500) }
     private var gearMotorAvailable: Bool { isPowered(.gear) && (!layout.hydraulics || hydraulicPressure > 1_500) }
     /// Gyro instruments have what they need to spin.
     public var gyrosAvailable: Bool { layout.vacuumPumps ? suction > 3.5 : avionicsPowered }
@@ -249,7 +252,7 @@ public struct AircraftSystems: Sendable, Equatable {
 
     /// Numbers from an outside engine model, once per step. Tanks, alternators, suction and the panel follow them.
     public mutating func report(engine i: Int, rpm: Double, running: Bool, oilPressurePSI: Double, oilTemperatureF: Double,
-                                headTemperatureF: Double, fuelFlowGPH: Double) {
+                                headTemperatureF: Double, fuelFlowGPH: Double, manifoldInHg: Double? = nil, exhaustF: Double? = nil) {
         guard layout.externalPowerplant, engines.indices.contains(i),
               [rpm, oilPressurePSI, oilTemperatureF, headTemperatureF, fuelFlowGPH].allSatisfy(\.isFinite) else { return }
         engines[i].rpm = max(0, rpm)
@@ -260,6 +263,8 @@ public struct AircraftSystems: Sendable, Equatable {
         engines[i].oilTemperature = oilTemperatureF
         engines[i].headTemperature = headTemperatureF
         engines[i].reportedFlow = max(0, fuelFlowGPH)
+        engines[i].manifoldPressure = manifoldInHg.flatMap { $0.isFinite ? $0 : nil }
+        engines[i].exhaustTemperature = exhaustF.flatMap { $0.isFinite ? $0 : nil }
     }
 
     // MARK: Step

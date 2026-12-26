@@ -19,6 +19,9 @@ public struct ControlInputs: Sendable, Equatable, Codable {
     public var speedbrake: Double = 0 // 0 … 1
     /// Bit i set = engine i failed (engine 0 is the right-most).
     public var engineFailureMask: Int = 0
+    /// Thrust and torque per engine from a powerplant model (`ConstantSpeedEngine`). Empty: the flight model works
+    /// thrust out from `throttle` itself. Not recorded, since it follows from the levers.
+    public var engines: [EngineForce] = []
     /// Bit i set = the propeller of failed engine i is feathered, which leaves almost none of its drag.
     public var engineFeatherMask: Int = 0
     /// Share of the throttle's power each engine makes (0 … 1), for engines that are leaned, on one magneto or iced.
@@ -59,6 +62,7 @@ public struct ControlInputs: Sendable, Equatable, Codable {
                              speedbrake: c(speedbrake, 0, 1), engineFailureMask: engineFailureMask)
         out.engineFeatherMask = engineFeatherMask
         out.enginePower = enginePower.clamped(lowerBound: SIMD8(repeating: 0), upperBound: SIMD8(repeating: 1))   // NaN gives a bound
+        if !engines.isEmpty { out.engines = engines.map { $0.isFinite ? $0 : EngineForce(rotation: $0.rotation.isFinite ? $0.rotation : 1) } }
         return out
     }
 }
@@ -224,7 +228,7 @@ public struct FlightModel: Sendable {
             cL += a.cLQ * qh + a.cLElevator * de
             let k = phi / (Double.pi * a.oswald * c.aspectRatio)
             let cD = a.cD0 + a.cDFlap * flaps + a.cDGear * gearPos + a.cDSpeedbrake * input.speedbrake
-                + mp.waveDrag + IcingModel.dragIncrement(iceFrac) + k * cL * cL + sigma * 1.2 * sa * sa
+                + a.cDBeta * beta * beta + a.cDRudder * dr * dr + mp.waveDrag + IcingModel.dragIncrement(iceFrac) + k * cL * cL + sigma * 1.2 * sa * sa
             let cY = a.cYBeta * beta + a.cYRudder * dr
             let cl = a.clBeta * beta + a.clP * ph + a.clR * rh + a.clAileron * da + a.clRudder * dr
                 + sigma * (c.stall.autorotation * (-a.clP) * ph + c.stall.wingDropGain * beta)
@@ -250,7 +254,27 @@ public struct FlightModel: Sendable {
         }
 
         // Propulsion
-        if let p = c.propulsion {
+        if let p = c.propulsion, !input.engines.isEmpty {
+            let alphaClamped = clamp(out.alpha, -0.3, 0.3)
+            let qbar = 0.5 * atm.density * speed * speed
+            var thrustSum = 0.0
+            for (i, e) in input.engines.prefix(max(0, min(p.engineCount, 8))).enumerated() {
+                let y = p.enginePosition(i)
+                force.x += e.thrust
+                // P-factor and torque reverse with the direction of rotation.
+                moment.z += -y * e.thrust - max(0, e.thrust) * p.pFactorArm * alphaClamped * e.rotation
+                moment.x += -p.propTorqueRoll * e.shaftTorque * e.rotation
+                // The slipstream blows part of the wing, so a working engine lifts its own side.
+                if qbar > 1, p.blownWingArea > 0 {
+                    let lift = min(e.slipstreamPressure, 1.2 * qbar) * p.blownWingArea * clamp(out.liftCoefficient, -1, 2)
+                    force.z -= lift * cos(out.alpha)
+                    force.x += lift * sin(out.alpha)
+                    moment.x -= y * lift
+                }
+                thrustSum += e.thrust
+            }
+            out.thrust = thrustSum
+        } else if let p = c.propulsion {
             let altGeo = env.originHeight + s.altitude
             let omega = max(p.maxRPM, 1) * 2 * Double.pi / 60
             let alphaClamped = clamp(out.alpha, -0.3, 0.3)

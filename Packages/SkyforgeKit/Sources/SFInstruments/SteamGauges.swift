@@ -13,6 +13,7 @@ public enum GaugePalette {
     public static let green = RGBA(hex: 0x2FBF4A)
     public static let yellow = RGBA(hex: 0xF2C230)
     public static let red = RGBA(hex: 0xE23A2E)
+    public static let blue = RGBA(hex: 0x3E8BFF)
     public static let sky = RGBA(hex: 0x2C7FD0)
     public static let skyHigh = RGBA(hex: 0x15508F)
     public static let ground = RGBA(hex: 0x7B4D22)
@@ -79,18 +80,22 @@ public enum SteamGauges {
 
     public static func airspeed(_ b: inout DrawBuilder, center: Point2, radius: Double, kt: Double, v: VSpeeds) {
         begin(&b, center, radius)
-        // The 200 kt dial, renumbered up to 1,000 kt for faster aircraft.
-        let k = v.vne <= 190 ? 1.0 : (v.vne <= 380 ? 2 : (v.vne <= 760 ? 4 : 5))
-        func A(_ kt: Double) -> Double { GaugeMath.airspeedAngle(kt / k) }
+        // The 200 kt dial, stretched to 240 kt for light twins and renumbered up to 1,000 kt for faster aircraft.
+        let twin = v.vne > 190 && v.vne <= 215
+        let k = v.vne <= 215 ? 1.0 : (v.vne <= 380 ? 2 : (v.vne <= 760 ? 4 : 5)), top = twin ? 240.0 : 200
+        func dial(_ kt: Double) -> Double { twin ? GaugeMath.wideAirspeedAngle(kt) : GaugeMath.airspeedAngle(kt) }
+        func A(_ kt: Double) -> Double { dial(kt / k) }
         arcBand(&b, from: A(v.vso), to: A(v.vfe), inner: 0.78, outer: 0.85, P.marking)
         arcBand(&b, from: A(v.vs1), to: A(v.vno), inner: 0.86, outer: 0.95, P.green)
         arcBand(&b, from: A(v.vno), to: A(v.vne), inner: 0.86, outer: 0.95, P.yellow)
         tick(&b, A(v.vne), 0.74, 0.97, 0.035, P.red)
+        if let vmc = v.vmc { tick(&b, A(vmc), 0.74, 0.97, 0.035, P.red) }
+        if let vyse = v.vyse { tick(&b, A(vyse), 0.74, 0.97, 0.035, P.blue) }
         var s = 40.0
-        while s <= 200 {
+        while s <= top {
             let major = s.truncatingRemainder(dividingBy: 10) == 0
-            tick(&b, GaugeMath.airspeedAngle(s), major ? 0.74 : 0.84, 0.96, major ? 0.026 : 0.014)
-            if s.truncatingRemainder(dividingBy: 20) == 0 { label(&b, String(Int(s * k)), cw: GaugeMath.airspeedAngle(s), r: 0.56, size: 0.13) }
+            tick(&b, dial(s), major ? 0.74 : 0.84, 0.96, major ? 0.026 : 0.014)
+            if s.truncatingRemainder(dividingBy: 20) == 0 { label(&b, String(Int(s * k)), cw: dial(s), r: twin ? 0.575 : 0.56, size: twin ? 0.105 : 0.13) }
             s += 5
         }
         b.text("AIRSPEED", at: Point2(0, 0.24), size: 0.075, P.marking)

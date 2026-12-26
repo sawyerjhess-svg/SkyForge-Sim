@@ -10,6 +10,7 @@ extension QuickFlightWorld {
     public static func aircraftModel(for id: String) -> AircraftModel? {
         switch id {
         case AircraftConfig.c172s.id: Cessna172.model
+        case Seminole.id: SeminoleModel.model
         default: nil
         }
     }

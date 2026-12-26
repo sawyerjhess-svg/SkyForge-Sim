@@ -37,16 +37,46 @@ public struct InstrumentData: Sendable, Equatable {
     /// False while the avionics are off or have no power: the displays are dark.
     public var displayPowered = true
 
+    /// One entry per engine, right-hand engine first, for aircraft with an engine model (`TwinPowerplant`). Empty otherwise.
+    public var engines: [EngineReading] = []
+    /// Usable fuel per tank (US gallons), left first. Empty when the aircraft does not report it.
+    public var tanks: [Double] = []
+    public var volts: Double = 0
+    public var amps: Double = 0
+    public var suction: Double = 0
+    /// Lit annunciators, such as "GEAR WARN".
+    public var annunciators: [String] = []
+
     /// Flap angle as the displays show it.
     public var flapsDegrees: Double { flapsFraction * maxFlapsDeg }
+}
+
+/// What the engine gauges show for one engine.
+public struct EngineReading: Sendable, Equatable {
+    public var rpm = 0.0
+    public var manifoldInHg = 29.92
+    public var fuelFlowGPH = 0.0
+    public var exhaustF = 59.0, cylinderF = 59.0, oilF = 59.0
+    public var oilPSI = 0.0
+    public var fuelPSI = 0.0
+    public init() {}
 }
 
 /// Speed limits drawn on the ASI arcs and the PFD speed tape (KIAS).
 public struct VSpeeds: Sendable, Equatable {
     public var vso: Double, vs1: Double, vfe: Double, vno: Double, vne: Double, vx: Double, vy: Double, vr: Double
+    /// Twins: air minimum control speed (red radial) and best climb on one engine (blue radial).
+    public var vmc: Double?, vyse: Double?
     public init(vso: Double, vs1: Double, vfe: Double, vno: Double, vne: Double, vx: Double, vy: Double, vr: Double) {
         self.vso = vso; self.vs1 = vs1; self.vfe = vfe; self.vno = vno; self.vne = vne; self.vx = vx; self.vy = vy; self.vr = vr
     }
+    /// Piper Seminole, as published (`Seminole`).
+    public static let seminole: VSpeeds = {
+        var v = VSpeeds(vso: Seminole.vso, vs1: Seminole.vs1, vfe: Seminole.vfe, vno: Seminole.vno, vne: Seminole.vne,
+                        vx: Seminole.vx, vy: Seminole.vy, vr: Seminole.vr)
+        v.vmc = Seminole.vmc; v.vyse = Seminole.vyse
+        return v
+    }()
     /// SF-1 Trainer. Vso/Vs1 follow `FlightModel.designStallSpeed` at sea level (tested);
     /// the structural limits are SKYFORGE design values for this original aircraft.
     public static let sf1Trainer = VSpeeds(vso: 43, vs1: 49, vfe: 95, vno: 125, vne: 158, vx: 60, vy: 72, vr: 55)

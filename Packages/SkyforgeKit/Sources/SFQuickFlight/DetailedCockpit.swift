@@ -114,7 +114,10 @@ public enum CockpitDisplays {
 
 extension QuickFlightSession {
     /// What a tap on a control of the detailed cockpit does (`AircraftSystems.tapped`).
-    public func cockpitTap(_ control: String) -> (id: SystemControlID, value: Double)? { systems.tapped(control) }
+    public func cockpitTap(_ control: String) -> (id: SystemControlID, value: Double)? {
+        if aircraft.id == Seminole.id, let t = SeminoleModel.tapped(control, self) { return t }
+        return systems.tapped(control)
+    }
 
     /// Engine, fuel, electrical and map values for the multi-function display.
     public var displayReadings: DisplayReadings {
@@ -145,7 +148,8 @@ extension QuickFlightSession {
 
     /// The live contents of a display of this aircraft's detailed cockpit.
     public func cockpitDisplay(_ id: String, title: String = "") -> DrawList {
-        CockpitDisplays.draw(id, data: data, readings: displayReadings, title: title)
+        if aircraft.id == Seminole.id, let screen = SeminolePanel.Screen(rawValue: id) { return SeminolePanel.draw(screen, data) }
+        return CockpitDisplays.draw(id, data: data, readings: displayReadings, title: title)
     }
 
     /// The landing gear is on its way up or down.
@@ -174,7 +178,8 @@ extension QuickFlightSession {
         for c in Circuit.allCases { rig.targets[.switch("breaker.\(c.rawValue)")] = s.value(.breaker(c)) }
         rig.targets[.parkingBrake] = s.parkingBrake ? 1 : 0
         rig.targets[.gearLever] = inputs.gear >= 0.5 ? 1 : 0
-        let engines = s.engines.map { e in
+        if aircraft.id == Seminole.id { rig.targets.merge(SeminoleModel.targets(self)) { _, own in own } }
+        let engines = !rigEngines.isEmpty ? rigEngines : s.engines.map { e in
             RigAnimator.Engine(rpm: e.rpm, bladePitch: s.layout.feathering ? max(0, 1 - e.propeller * 8) : 0,
                                throttle: inputs.throttle * e.throttleShare, mixture: e.mixture, propLever: e.propeller)
         }

@@ -460,6 +460,9 @@ public struct QuickFlightSession: Sendable {
     private var weather: WeatherState?
     /// The aircraft's switches, engines, fuel and power. The systems tab sets the controls here.
     public var systems: AircraftSystems
+    /// Engine and propeller model, for aircraft that have one (the Seminole). Its thrust goes to the flight model and its
+    /// readings to the systems and the gauges.
+    public private(set) var powerplant: TwinPowerplant?
     /// Failures and speed brake set through `setInputs` or `place`, kept apart from what the systems add each step.
     private var givenFailureMask = 0, givenSpeedbrake = 0.0
     public private(set) var state: AircraftState
@@ -543,6 +546,10 @@ public struct QuickFlightSession: Sendable {
         gearActuator = GearActuator(position: inputs.gear)
         flapPosition = inputs.flaps
         instruments.airspeedCalibration = aircraft.airspeedCalibration
+        if aircraft.id == Seminole.id {
+            gearActuator.travelTime = Seminole.gearTravelTime
+            startPowerplant(cold: coldAndDark && start == .runway)
+        }
         instruments.data.maxFlapsDeg = aircraft.flapMax * 180 / .pi
         instruments.data.maxRPM = aircraft.propulsion?.kind == .turbojet ? nil : aircraft.maxRPM
         instruments.data.gear = aircraft.retractableGear ? inputs.gear : nil
@@ -624,6 +631,21 @@ public struct QuickFlightSession: Sendable {
         givenSpeedbrake = inputs.speedbrake == systems.speedbrake ? 0 : inputs.speedbrake
     }
 
+    // For the powerplant extension: these properties are writable only in this file.
+    mutating func setPowerplant(_ p: TwinPowerplant) { powerplant = p }
+    mutating func replaceInputs(_ i: ControlInputs) { inputs = i }
+    func engineFailed(_ i: Int) -> Bool { (givenFailureMask >> i) & 1 == 1 }
+
+    private mutating func readPowerplant() {
+        guard let r = powerplantReadings() else { return }
+        instruments.data.engines = r.engines
+        instruments.data.annunciators = r.annunciators
+        instruments.data.tanks = systems.tanks
+        instruments.data.volts = systems.volts
+        instruments.data.amps = systems.amps
+        instruments.data.suction = systems.suction
+    }
+
     /// One fixed simulation step with the current inputs.
     public mutating func step() {
         let liquidWater = updateIcing()
@@ -631,6 +653,7 @@ public struct QuickFlightSession: Sendable {
         inputs.engineFeatherMask = systems.featherMask
         inputs.enginePower = systems.enginePower
         inputs.speedbrake = max(givenSpeedbrake, systems.speedbrake)
+        inputs.engines = powerplant?.forces ?? []
         var o = model.outputs(state, inputs: inputs, environment: environment)
         let automaticGear = gearDownBelowSpeed.map { o.weightOnWheels || o.trueAirspeed < $0 }
         if aircraft.retractableGear, systems.gearCanMove,
@@ -650,11 +673,15 @@ public struct QuickFlightSession: Sendable {
         lastOutputs = o
         let air = ISA.state(geometricAltitude: state.altitude + environment.originHeight, temperatureOffset: environment.temperatureOffset)
         let rho = ISA.state(geometricAltitude: state.altitude).density
-        systems.update(SystemsConditions(
+        let conditions = SystemsConditions(
             throttle: applied.throttle,
             steadyRPM: PropellerRPM.rpm(throttle: applied.throttle, trueAirspeed: o.trueAirspeed, density: rho, config: aircraft),
             trueAirspeed: o.trueAirspeed, densityRatio: rho / ISA.seaLevelDensity, temperatureC: air.temperature - 273.15,
-            altitudeFt: state.altitude / 0.3048, liquidWater: liquidWater), dt: Self.dt)
+            altitudeFt: state.altitude / 0.3048, liquidWater: liquidWater)
+        stepPowerplant(throttle: applied.throttle, conditions: conditions,
+                       air: EngineAir(density: air.density, pressure: air.pressure, temperature: air.temperature,
+                                      axialSpeed: max(0, o.trueAirspeed * cos(o.alpha) * cos(o.beta))))
+        systems.update(conditions, dt: Self.dt)
         instruments.pitotBlocked = systems.pitotBlocked
         instruments.staticBlocked = systems.staticBlocked
         instruments.update(state: state, outputs: o, environment: environment, inputs: applied, rpm: systems.engines[0].rpm, dt: Self.dt)
@@ -665,6 +692,7 @@ public struct QuickFlightSession: Sendable {
             instruments.data.indicatedAirspeedKt += 3 * effect
         }
         instruments.data.trim = elevatorTrim
+        readPowerplant()
         instruments.data.displayPowered = systems.avionicsPowered
         if instruments.data.maxRPM == nil && !systems.engines[0].upToSpeed { instruments.data.power = 0 }
         let vBefore = state.velocityNED.z
@@ -684,6 +712,7 @@ public struct QuickFlightSession: Sendable {
         flapPosition = inputs.flaps
         keepGivenInputs()
         systems.settle(altitudeFt: s.altitude / 0.3048)
+        if powerplant != nil { startPowerplant(cold: false) }
         gearActuator = GearActuator(position: inputs.gear, travelTime: gearActuator.travelTime)
         accumulator = 0
     }

@@ -181,6 +181,8 @@ extension AircraftSystems {
                 SystemReadout(title: "Oil °F", value: whole(e.oilTemperature)),
                 SystemReadout(title: turbine ? "Exhaust °F" : "Cylinder °F", value: whole(e.headTemperature), caution: isHot(e)),
             ], controls: [])
+            if let m = e.manifoldPressure { g.readouts.insert(SystemReadout(title: "Manifold inHg", value: tenth(m)), at: 1) }
+            if let x = e.exhaustTemperature { g.readouts.append(SystemReadout(title: "Exhaust °F", value: whole(x / 10) + (x < 5 ? "" : "0"))) }
             if turbine {
                 g.controls = [SystemControl(id: .starter(i), title: "Starter", kind: .toggle),
                               SystemControl(id: .fuelLever(i), title: "Fuel lever", kind: .choice(["Cut-off", "Run"]))]

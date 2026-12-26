@@ -777,7 +777,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     private var pistonSound: AircraftSoundState? {
         guard session.systems.layout.engineKind == .piston else { return nil }
         return AircraftSoundState(session.systems, throttle: session.inputs.throttle, stallHorn: stallReed ? .reed : .electric,
-                                  flapsMoving: session.flapsMoving, gearMoving: session.gearMoving)
+                                  flapsMoving: session.flapsMoving, gearMoving: session.gearMoving, gearHorn: session.gearWarning)
     }
 
     /// A tap turns the key to start; it springs back when the engine runs or after a few seconds.

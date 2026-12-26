@@ -7,7 +7,7 @@ import SFMath
 
 extension AircraftConfig {
     /// All flight-model aircraft in this catalog.
-    public static var catalog: [AircraftConfig] { [sf1Trainer, sf2Cruiser, sf3Twin, sf5Jet, sf9Fighter, sfBushcat, sfNarrowbody, sfExecutive, c172s] }
+    public static var catalog: [AircraftConfig] { [sf1Trainer, Seminole.config, sf2Cruiser, sf3Twin, sf5Jet, sf9Fighter, sfBushcat, sfNarrowbody, sfExecutive, c172s] }
 
     /// Looks up a catalog aircraft by id.
     public static func catalogEntry(id: String) -> AircraftConfig? { catalog.first { $0.id == id } }

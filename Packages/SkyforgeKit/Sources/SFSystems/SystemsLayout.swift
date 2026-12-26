@@ -61,9 +61,12 @@ public struct AircraftSystemsLayout: Sendable, Equatable {
     /// Flaps and landing gear run on engine-driven hydraulics on jets and on electric motors on the others.
     public var hydraulics: Bool { engineKind == .turbine }
 
+    /// Flaps moved by a hand lever, which need no power.
+    public var manualFlaps = false
+
     /// Breakers fitted.
     public var circuits: [Circuit] {
-        var out: [Circuit] = [.avionics, .flaps]
+        var out: [Circuit] = manualFlaps ? [.avionics] : [.avionics, .flaps]
         if retractableGear { out.append(.gear) }
         out += [.fuelPumps, .starter, .lights, .pitotHeat, .alternatorField]
         if hydraulics { out.append(.hydraulicPump) }

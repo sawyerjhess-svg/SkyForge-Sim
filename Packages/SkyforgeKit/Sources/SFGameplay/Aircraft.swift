@@ -12,13 +12,14 @@ import SFFlightModel
 import SFInstruments
 
 public enum AircraftRole: String, Sendable, Codable, CaseIterable {
-    case lightTrainer, tourer, aerobatic, jetTrainer, fighter, bush, airliner, businessJet
+    case lightTrainer, twinTrainer, tourer, aerobatic, jetTrainer, fighter, bush, airliner, businessJet
 
     public var isMilitary: Bool { self == .jetTrainer || self == .fighter }
 
     public var displayName: String {
         switch self {
         case .lightTrainer: return "Light trainer"
+        case .twinTrainer: return "Twin trainer"
         case .tourer: return "Tourer"
         case .aerobatic: return "Aerobatic"
         case .jetTrainer: return "Jet trainer"
@@ -82,6 +83,7 @@ public struct PlaneSpec: Sendable, Codable, Equatable, Identifiable {
     /// line, and jets have no caution range.
     public var vSpeeds: VSpeeds {
         if id == AircraftConfig.sf1Trainer.id { return .sf1Trainer }
+        if id == Seminole.id { return .seminole }
         if id == AircraftConfig.c172s.id { return VSpeeds(vso: 40, vs1: 48, vfe: 85, vno: 129, vne: 163, vx: 62, vy: 74, vr: 55) }
         let k = Conv.msToKnots, base = VSpeeds.sf1Trainer
         let vso = stallSpeed(flaps: 1) * k, vs1 = stallSpeed() * k, vne = limits.vne * k
@@ -138,6 +140,15 @@ public enum AircraftCatalog {
         limits: EnvelopeLimits(vne: 100, mmo: 0.3, vfe: 55, nzMax: 3.8, nzMin: -1.5, alphaLimit: 0.30),
         cruiseSpeed: 70, approachSpeed: 48, rotateSpeed: 42, approachFlaps: 0.5,
         flyByWire: false, armament: [], unlock: .mission("precision-landing"))
+
+    /// Piper PA-44-180 Seminole. Limits are the published ones (see `Seminole`); load factors are the normal category's.
+    public static let seminole = PlaneSpec(
+        config: Seminole.config, role: .twinTrainer,
+        summary: "Four-seat training twin with counter-rotating propellers. Learn to fly on one engine, feather a propeller and manage two of everything.",
+        limits: EnvelopeLimits(vne: Seminole.vne * Conv.knotsToMS, mmo: 0.35, vfe: Seminole.vfe * Conv.knotsToMS,
+                               nzMax: 3.8, nzMin: -1.5, alphaLimit: 0.30),
+        cruiseSpeed: 78, approachSpeed: 45.3, rotateSpeed: Seminole.vr * Conv.knotsToMS, approachFlaps: 0.625,
+        flyByWire: false, armament: [], unlock: .none)
 
     public static let sfAerobat: PlaneSpec = {
         var c = AircraftConfig.sf1Trainer
@@ -204,7 +215,7 @@ public enum AircraftCatalog {
         cruiseSpeed: 57, approachSpeed: 34, rotateSpeed: 28.5, approachFlaps: 2.0 / 3,
         flyByWire: false, armament: [], unlock: .none)
 
-    public static let all: [PlaneSpec] = [sf1Trainer, sfCruiser, sfTwin, sfAerobat, sfT1Jet, sfF1Fighter, sfBushcat, sfNarrowbody, sfExecutive, c172s]
+    public static let all: [PlaneSpec] = [sf1Trainer, seminole, sfCruiser, sfTwin, sfAerobat, sfT1Jet, sfF1Fighter, sfBushcat, sfNarrowbody, sfExecutive, c172s]
 
     public static func spec(id: String) -> PlaneSpec? { all.first { $0.id == id } }
     public static var civil: [PlaneSpec] { all.filter { !$0.isMilitary } }

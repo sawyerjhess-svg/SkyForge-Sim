@@ -20,7 +20,9 @@ import SFFlightModel
         for a in AircraftCatalog.all {
             var s = GameplaySession(world: world, aircraft: a)
             var airborne = false
-            for _ in 0..<(120 * 25) where !s.crashed {
+            // Twenty-five seconds, and up to ten more for the heavy training twin's longer run.
+            for i in 0..<(120 * 35) where !s.crashed {
+                if i >= 120 * 25 && airborne { break }
                 var c = PilotControls()
                 c.flight.throttle = 1
                 c.flight.elevator = s.trueAirspeed >= a.rotateSpeed ? 0.15 : 0
@@ -30,7 +32,7 @@ import SFFlightModel
                 if !s.state.isFinite { break }
             }
             #expect(!s.crashed, "\(a.name) crashed: \(s.crashReason ?? "")")
-            #expect(airborne, "\(a.name) never got airborne")
+            #expect(airborne, "\(a.name) never got airborne: \(s.trueAirspeed) m/s, \(s.heightAGL) m")
         }
     }
 
