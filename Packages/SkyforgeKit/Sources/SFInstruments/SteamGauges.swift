@@ -95,7 +95,7 @@ public enum SteamGauges {
         while s <= top {
             let major = s.truncatingRemainder(dividingBy: 10) == 0
             tick(&b, dial(s), major ? 0.74 : 0.84, 0.96, major ? 0.026 : 0.014)
-            if s.truncatingRemainder(dividingBy: 20) == 0 { label(&b, String(Int(s * k)), cw: dial(s), r: 0.56, size: 0.13) }
+            if s.truncatingRemainder(dividingBy: 20) == 0 { label(&b, String(Int(s * k)), cw: dial(s), r: twin ? 0.575 : 0.56, size: twin ? 0.105 : 0.13) }
             s += 5
         }
         b.text("AIRSPEED", at: Point2(0, 0.24), size: 0.075, P.marking)
