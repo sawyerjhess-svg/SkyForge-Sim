@@ -204,6 +204,15 @@ public enum Cockpit {
             shaded(along(ta, b0, f0, -w + 0.02), along(ta, b1, f1, w - 0.02), along(tb, b1, f1, w - 0.02), along(tb, b0, f0, -w + 0.02),
                    shield * 2.95, nu: 24, nv: 2, ao: 0.6, grain: 0.04, seed: 31)
         }
+        // Firewall top: closes the opening between the glare shield's front edge and the inside of the cowling, whose
+        // back faces are not drawn from the cabin. The outline is the airframe's skin at the shield's front edge.
+        let skin: [(y: Double, z: Double)] = [(0, -0.529), (0.14, -0.527), (0.23, -0.521), (0.31, -0.507), (0.37, -0.487), (0.42, -0.461), (0.462, -0.428)]
+        for side in [-1.0, 1.0] {
+            for (p, q) in zip(skin, skin.dropFirst()) {
+                quad(V(gsFrontL.x, side * p.y, gsFrontL.z), V(gsFrontL.x, side * q.y, gsFrontL.z),
+                     V(gsFrontL.x, side * q.y, min(q.z, gsFrontL.z - 0.001)), V(gsFrontL.x, side * p.y, p.z), shield * 1.6)
+            }
+        }
         // Stitched seam along the glare shield's rear edge (a fine lighter line), as on a padded cover.
         for i in 0..<36 {
             let y0 = -w + 0.03 + Double(i) * (2 * w - 0.06) / 36
@@ -231,6 +240,8 @@ public enum Cockpit {
         for side in [-1.0, 1.0] {
             let y = side * (w + 0.02)
             shaded(V(panelX, y, panelTop), V(-1.1, y, panelTop), V(-1.1, y, floorZ), V(panelX, y, floorZ), door, nu: 10, nv: 6, ao: 0.35, grain: 0.05, seed: side > 0 ? 5 : 6)
+            // The side wall runs on past the panel's edge, so no daylight shows between the two.
+            quad(V(panelX, y, panelTop), V(1.27, y, panelTop), V(1.27, y, floorZ), V(panelX, y, floorZ), door * 0.6)
             box(V(-0.5, side > 0 ? y - 0.075 : y, -0.17), V(0.55, side > 0 ? y : y + 0.075, -0.10), trim)
             box(V(-1.1, side > 0 ? y - 0.07 : y, panelTop - 0.012), V(panelX, side > 0 ? y : y + 0.07, panelTop + 0.02), shield)
             // Door pocket and handle.

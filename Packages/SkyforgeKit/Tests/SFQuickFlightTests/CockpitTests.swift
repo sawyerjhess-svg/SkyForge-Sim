@@ -55,6 +55,31 @@ import SFInstruments
         #expect(horizon.y > 0.3 && horizon.y < 0.55, "horizon at \(horizon)")
     }
 
+    /// The airframe's back faces are not drawn from the cabin, so an opening here shows the ground through the aircraft.
+    @Test func noDaylightAroundThePanel() {
+        let m = Cockpit.mesh(), eye = SIMD3<Float>(Cockpit.eye)
+        func cross(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> SIMD3<Float> {
+            SIMD3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+        }
+        func isCovered(_ target: SIMD3<Float>) -> Bool {
+            let d = target - eye
+            return stride(from: 0, to: m.positions.count, by: 3).contains { i in
+                let a = m.positions[i], u = m.positions[i + 1] - a, v = m.positions[i + 2] - a
+                let h = cross(d, v), det = (u * h).sum()
+                guard abs(det) > 1e-12 else { return false }
+                let s = eye - a, q = cross(s, u)
+                let b = (s * h).sum() / det, c = (d * q).sum() / det
+                return b >= 0 && c >= 0 && b + c <= 1 && (v * q).sum() / det > 0
+            }
+        }
+        for y in stride(from: Float(-0.35), through: 0.35, by: 0.1) {
+            #expect(isCovered(SIMD3(1.48, y, -0.445)) && isCovered(SIMD3(1.48, y, -0.48)), "between the glare shield and the cowling at y \(y)")
+        }
+        for z in stride(from: Float(-0.36), through: 0, by: 0.06) {
+            #expect(isCovered(SIMD3(1.15, -0.55, z)) && isCovered(SIMD3(1.15, 0.55, z)), "beside the panel at z \(z)")
+        }
+    }
+
     @Test func tapsFindTheInstrumentUnderTheFinger() {
         let c = Cockpit.displayCorners
         for i in PanelInstrument.allCases {
