@@ -112,5 +112,22 @@ public extension GroundLesson {
                             url: "https://www.faa.gov/regulations_policies/handbooks_manuals/aviation/airplane_handbook"),
             GroundReference(title: "Private Pilot for Airplane Category test standards, FAA-S-ACS-6C, task VIII.D",
                             url: "https://www.faa.gov/training_testing/testing/acs/private_airplane_acs_6.pdf"),
+        ],
+        examQuestions: [
+            QuizQuestion(
+                id: "x-adverse-yaw", prompt: "Adverse yaw in a turn entry is caused by",
+                choices: ["more drag on the rising wing", "too much engine power", "the weight of the fuel in the lower wing"],
+                answer: 0,
+                explanation: "The aileron on the rising wing hangs down, so that wing makes more lift and also more drag, and pulls the nose its way."),
+            QuizQuestion(
+                id: "x-lead", prompt: "You are in a 30 degree bank to the left and want to roll out on a heading of 270 degrees. Start to level the wings at about",
+                choices: ["270 degrees", "285 degrees", "300 degrees"],
+                answer: 1,
+                explanation: "Lead by half the bank angle, 15 degrees. In a left turn the numbers go down, so start at 285."),
+            QuizQuestion(
+                id: "x-utility", prompt: "An airplane in the normal category is built to carry at least how many times its weight without lasting damage?",
+                choices: ["2.0", "6.0", "3.8"],
+                answer: 2,
+                explanation: "3.8 times upward and 1.52 times downward. The utility category goes to 4.4 and the acrobatic one to 6.0."),
         ])
 }

@@ -34,11 +34,13 @@ struct LevelFlightCheck {
     var advice: String {
         if speedError < -limits.airspeedTolerance { return "Too slow. Add power and lower the nose a little." }
         if abs(altitudeError) > limits.altitudeTolerance { return altitudeAdvice }
-        if abs(headingError) > limits.headingToleranceDeg {
-            return "Turn \(headingError < 0 ? "right" : "left") \(Int(abs(headingError).rounded()))° to \(headingText)."
-        }
+        if abs(headingError) > limits.headingToleranceDeg { return headingAdvice }
         if speedError > limits.airspeedTolerance { return "Too fast. Ease the power back." }
         return "Hold it there: \(altitudeText), heading \(headingText)."
+    }
+
+    var headingAdvice: String {
+        "Turn \(headingError < 0 ? "right" : "left") \(Int(abs(headingError).rounded()))° to \(headingText)."
     }
 
     fileprivate var altitudeAdvice: String {
@@ -52,7 +54,11 @@ struct LevelFlightCheck {
 
     /// The target heading plus `offsetDeg`. Three digits, and 360 rather than 000, as pilots say it.
     fileprivate func headingText(offsetDeg: Double) -> String {
-        let h = Int(Self.wrap(targetHeadingDeg + offsetDeg).rounded()) % 360
+        Self.headingText(targetHeadingDeg + offsetDeg)
+    }
+
+    static func headingText(_ degrees: Double) -> String {
+        let h = Int(wrap(degrees).rounded()) % 360
         return String(format: "%03d°", h == 0 ? 360 : h)
     }
 

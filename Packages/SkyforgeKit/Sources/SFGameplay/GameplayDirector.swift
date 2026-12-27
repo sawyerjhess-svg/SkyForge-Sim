@@ -6,6 +6,8 @@ import Foundation
 import SFMath
 import SFAtmosphere
 import SFFlightModel
+import SFSystems
+import SFATC
 
 public typealias ControlFilter = @Sendable (ControlInputs, AircraftState, FlightOutputs) -> ControlInputs
 
@@ -17,11 +19,14 @@ public struct FlightSnapshot: Sendable {
     public var heightAGL: Double            // centre of gravity above the ground
     public var crashed: Bool
     public var crashReason: String?
+    /// Switches and engines, for checklist objectives.
+    public var systems: AircraftSystems?
 
     public init(time: Double, state: AircraftState, outputs: FlightOutputs, flaps: Double, heightAGL: Double,
-                crashed: Bool = false, crashReason: String? = nil) {
+                crashed: Bool = false, crashReason: String? = nil, systems: AircraftSystems? = nil) {
         self.time = time; self.state = state; self.outputs = outputs; self.flaps = flaps
         self.heightAGL = heightAGL; self.crashed = crashed; self.crashReason = crashReason
+        self.systems = systems
     }
 }
 
@@ -42,6 +47,8 @@ public struct GameplayDirector: Sendable {
     public private(set) var combat: CombatTally = CombatTally()
     /// Tower compliance errors, set by the session each tick from the tower. Zero without a tower.
     var towerErrors = 0
+    /// Clearances the pilot has read back correctly.
+    private var towerClearances: Set<TowerClearance> = []
     public private(set) var radar: RadarSet = RadarSet()
     public private(set) var countermeasures: CountermeasureSystem = CountermeasureSystem()
     /// Guns and missiles fired by hostile AI aircraft at the player.
@@ -73,6 +80,13 @@ public struct GameplayDirector: Sendable {
             let nz = EnvelopeMath.loadFactor(state: state, outputs: out, config: config)
             return law.apply(input, qbar: q, nz: nz)
         }
+    }
+
+    /// What the tower has confirmed and counted for this flight. Call after each step of the tower.
+    public mutating func noteTower(_ status: OwnshipTowerStatus) {
+        towerErrors = status.complianceErrors
+        if status.takeoffCleared { towerClearances.insert(.takeoff) }
+        if status.landingCleared { towerClearances.insert(.land) }
     }
 
     public var isFinished: Bool { runtime?.isFinished ?? false }
@@ -176,11 +190,11 @@ public struct GameplayDirector: Sendable {
                                       crashed: snapshot.crashed || failed || shotDown,
                                       crashReason: reason, bodyRates: s.bodyRates,
                                       heading: s.attitude.euler.yaw, bank: s.attitude.euler.roll,
-                                      indicatedAirspeed: indicated)
+                                      indicatedAirspeed: indicated, stalled: o.stalled, systems: snapshot.systems)
             let missionEvents: [MissionEvent] = runtime!.update(sample: sample, targets: targets,
                                                                 overstressSeconds: monitor.overstressSeconds,
                                                                 combat: combat, radarLockedID: radar.lockedTargetID,
-                                                                towerErrors: towerErrors)
+                                                                towerErrors: towerErrors, towerClearances: towerClearances)
             for e in missionEvents { pendingEvents.append(.mission(e)) }
         }
     }

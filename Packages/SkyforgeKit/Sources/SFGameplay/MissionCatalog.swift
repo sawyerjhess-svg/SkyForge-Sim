@@ -438,5 +438,5 @@ public enum MissionCatalog {
     public static func mission(id: String) -> MissionDefinition? { all.first { $0.id == id } }
     public static func missions(in category: MissionCategory) -> [MissionDefinition] { all.filter { $0.category == category } }
 
-    public static let all: [MissionDefinition] = [firstFlight, straightAndLevel, levelTurns, patternLanding, precisionLanding, wingman, intercept, gunnery, lowLevel, dogfight, coastalSurvey, twinBandits, bushStrip, airportTour, valleyRun, waterDropRun, rescuePickup, airshowLoop, radarIntercept, twoShipDefence, ifrApproach, cargoRun, engineOutLanding, scooperFirefight, gateRun, aileronRollPractice, sarGridSearch, sarMedevacStrip, sarTwoSurvivors, boomRefuel, formationEscort]
+    public static let all: [MissionDefinition] = [firstFlight, straightAndLevel, levelTurns, patternLanding, precisionLanding, wingman, intercept, gunnery, lowLevel, dogfight, coastalSurvey, twinBandits, bushStrip, airportTour, valleyRun, waterDropRun, rescuePickup, airshowLoop, radarIntercept, twoShipDefence, ifrApproach, cargoRun, engineOutLanding, scooperFirefight, gateRun, aileronRollPractice, sarGridSearch, sarMedevacStrip, sarTwoSurvivors, boomRefuel, formationEscort] + courseFlights
 }

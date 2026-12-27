@@ -1,6 +1,6 @@
 // SKYFORGE — Apache-2.0
 // Flight school: a linear course of lessons that ends in licences. A lesson flies an existing mission
-// definition. A checkride flies one too, but must meet stricter criteria, and passing it grants the
+// definition, or is reading and a quiz only. A checkride flies one too, but must meet stricter criteria, and passing it grants the
 // licence. Pure and deterministic, so the instructor's verdict can be tested without the simulator.
 import Foundation
 
@@ -17,6 +17,24 @@ public enum Licence: String, Sendable, Codable, CaseIterable {
 
 public enum LessonKind: String, Sendable, Codable {
     case lesson, checkride
+    /// The practice written test. See `WrittenTest`.
+    case writtenTest
+}
+
+/// Parts of the course, in order. The list shows one heading for each.
+public enum CourseUnit: String, Sendable, Codable, CaseIterable {
+    case control, landing, rules, travel, prove, instrument
+
+    public var title: String {
+        switch self {
+        case .control: "Learn to control the airplane"
+        case .landing: "Take off, land and handle trouble"
+        case .rules: "Rules and weather"
+        case .travel: "Go somewhere"
+        case .prove: "Prove it"
+        case .instrument: "Instrument rating"
+        }
+    }
 }
 
 /// Pass standard for a checkride, applied on top of the mission's own success test.
@@ -72,8 +90,10 @@ public struct FlightLesson: Sendable, Codable, Equatable, Identifiable {
     public var id: String
     public var title: String
     public var kind: LessonKind
-    /// Mission flown for this lesson. Must exist in `MissionCatalog`.
-    public var missionID: String
+    public var unit: CourseUnit
+    /// Mission flown for this lesson. Must exist in `MissionCatalog`. Nil when the lesson has no flight: then passing its
+    /// quiz, or the written test, completes it.
+    public var missionID: String?
     /// Licence this lesson counts toward.
     public var licence: Licence
     /// What the instructor says before the flight, one line each.
@@ -82,19 +102,25 @@ public struct FlightLesson: Sendable, Codable, Equatable, Identifiable {
     public var criteria: CheckrideCriteria?
     /// Reading and quiz to finish before the flight. Must exist in `GroundSchool`. Nil when the lesson is flying only.
     public var groundLessonID: String?
+    /// False when the flight may come before the quiz, as on the Discovery Flight.
+    public var quizComesFirst: Bool
 
-    public init(id: String, title: String, kind: LessonKind, missionID: String, licence: Licence,
-                instructorBriefing: [String], criteria: CheckrideCriteria? = nil, groundLessonID: String? = nil) {
+    public init(id: String, title: String, unit: CourseUnit, kind: LessonKind = .lesson, missionID: String? = nil, licence: Licence = .privatePilot,
+                instructorBriefing: [String], criteria: CheckrideCriteria? = nil, groundLessonID: String? = nil, quizComesFirst: Bool = true) {
         self.id = id
         self.title = title
+        self.unit = unit
         self.kind = kind
         self.missionID = missionID
         self.licence = licence
         self.instructorBriefing = instructorBriefing
         self.criteria = criteria
         self.groundLessonID = groundLessonID
+        self.quizComesFirst = quizComesFirst
     }
 
+    /// The flight, or nil when there is none.
+    public var mission: MissionDefinition? { missionID.flatMap(MissionCatalog.mission(id:)) }
     public var groundLesson: GroundLesson? { groundLessonID.flatMap(GroundSchool.lesson(id:)) }
 
     /// Verdict for a flown mission. Ordinary lessons pass on mission success alone.
@@ -114,45 +140,71 @@ public enum FlightSchoolCurriculum {
     /// Ordered course. A lesson unlocks when every lesson before it is complete.
     public static let lessons: [FlightLesson] = [
         FlightLesson(
-            id: "fs-discovery", title: "Discovery Flight", kind: .lesson, missionID: "first-flight", licence: .privatePilot,
+            id: "fs-discovery", title: "Discovery Flight", unit: .control, missionID: "first-flight",
             instructorBriefing: ["Welcome aboard the Cessna 172. We take off, climb to 1,500 feet and fly to the marker.",
-                                 "Lift the nose at 55 knots, then keep the wings level and climb at about 74."]),
+                                 "Lift the nose at 55 knots, then keep the wings level and climb at about 74."],
+            groundLessonID: "gs-discovery", quizComesFirst: false),
+        ground("fs-straight-level", "Four Forces, Straight and Level", .control, "straight-and-level", "gs-four-forces",
+               "Hold one height and one heading while you change speed."),
+        ground("fs-level-turns", "Level Turns", .control, "level-turns", "gs-level-turns",
+               "Roll in, hold the bank and the height, and roll out on the heading."),
+        ground("fs-climbs-descents", "Climbs and Descents", .control, "climbs-and-descents", "gs-climbs-descents",
+               "Pick the nose position for the speed, and start levelling off early."),
+        ground("fs-engine", "Engine and Systems", .control, "engine-start", "gs-engine",
+               "Open the systems tab and work from top to bottom. Nothing here is a race."),
+        ground("fs-instruments", "Flight Instruments", .control, "instrument-basics", "gs-instruments",
+               "Keep your eyes moving. No instrument tells the whole story."),
+        ground("fs-stalls", "Slow Flight and Stalls", .control, "slow-flight-stalls", "gs-stalls",
+               "When it stalls, lower the nose first. Everything else comes after."),
+        ground("fs-steep-turns", "Steep Turns and Ground Reference", .control, "steep-turns-rectangle", "gs-steep-turns",
+               "In the steep turn, look at the horizon more than the panel."),
+        ground("fs-airports", "Airports", .landing, "taxi-practice", "gs-airports", "Taxi no faster than a brisk walk."),
+        ground("fs-radio", "Radio and Tower", .landing, "tower-flight", "gs-radio",
+               "Listen for your call sign, then read back what matters."),
+        ground("fs-circuit", "Traffic Pattern and Landing", .landing, "pattern-landing", "gs-pattern",
+               "On final, aim for the three-degree path, not the runway edge."),
+        ground("fs-crosswind", "Crosswinds and Go-Arounds", .landing, "crosswind-go-around", "gs-crosswinds",
+               "If it does not look right, go around. Nobody ever regretted one."),
+        ground("fs-performance", "Performance", .landing, "short-field", "gs-performance", "Pretend there are trees at both ends of the runway."),
+        ground("fs-weight", "Weight and Balance", .landing, "light-load", "gs-weight", "Notice how soon it flies and how fast it climbs."),
+        ground("fs-emergencies", "Emergencies", .landing, "engine-failure", "gs-emergencies", "Fly the airplane first. Best glide, best field, then checklist."),
+        ground("fs-pilot-rules", "Pilot Rules", .rules, nil, "gs-pilot-rules"),
+        ground("fs-flight-rules", "Flight Rules", .rules, nil, "gs-flight-rules"),
+        ground("fs-airspace", "Airspace and Charts", .rules, "airspace-route", "gs-airspace", "No permission today, so stay outside the lines."),
+        ground("fs-weather", "Weather", .rules, nil, "gs-weather"),
+        ground("fs-weather-reports", "Weather Reports", .rules, nil, "gs-weather-reports"),
+        ground("fs-trip", "Planning a Trip", .travel, "cross-country", "gs-trip", "Heading, time, and a landmark for every leg."),
+        ground("fs-navigation", "Navigation Aids and Diversions", .travel, "diversion", "gs-navigation", "Turn toward the new airport first, then work out the details."),
+        ground("fs-night", "Night Flying", .travel, "night-pattern", "gs-night", "Trust the instruments on the climb-out. There is no horizon."),
+        ground("fs-decisions", "Human Factors and Decisions", .travel, nil, "gs-decisions"),
         FlightLesson(
-            id: "fs-straight-level", title: "Four Forces, Straight and Level", kind: .lesson, missionID: "straight-and-level",
-            licence: .privatePilot,
-            instructorBriefing: ["Read the lesson and pass the quiz, then fly it.",
-                                 "Hold one height and one heading while you change speed."],
-            groundLessonID: "gs-four-forces"),
+            id: "fs-written-test", title: "Practice Written Test", unit: .prove, kind: .writtenTest,
+            instructorBriefing: ["Sixty questions, two hours, and 70% to pass, like the real one."]),
         FlightLesson(
-            id: "fs-level-turns", title: "Level Turns", kind: .lesson, missionID: "level-turns", licence: .privatePilot,
-            instructorBriefing: ["Read the lesson and pass the quiz, then fly it.",
-                                 "Roll in, hold the bank and the height, and roll out on the heading."],
-            groundLessonID: "gs-level-turns"),
+            id: "fs-ppl-checkride", title: "Private Pilot Checkride", unit: .prove, kind: .checkride, missionID: "private-checkride",
+            instructorBriefing: ["This is your checkride. I will name each task and say no more.",
+                                 "Finish every task with at least 80% of the points and you pass."],
+            criteria: CheckrideCriteria(minScoreFraction: 0.8, requireAllObjectives: true)),
         FlightLesson(
-            id: "fs-circuit", title: "Traffic Pattern", kind: .lesson, missionID: "pattern-landing", licence: .privatePilot,
-            instructorBriefing: ["Fly the rectangle at 1,000 feet. Call each turn.",
-                                 "On final, aim for the three-degree path, not the runway edge."]),
-        FlightLesson(
-            id: "fs-crosswind", title: "Crosswind Landing", kind: .lesson, missionID: "precision-landing", licence: .privatePilot,
-            instructorBriefing: ["Crab into the wind on final, then kick out the drift before touchdown.",
-                                 "A gentle touchdown in the zone beats a fast one."]),
-        FlightLesson(
-            id: "fs-ppl-checkride", title: "Private Pilot Checkride", kind: .checkride, missionID: "precision-landing",
-            licence: .privatePilot,
-            instructorBriefing: ["This is your checkride. I will be quiet and watch.",
-                                 "Land in the zone with a silver medal or better and you pass."],
-            criteria: CheckrideCriteria(minScoreFraction: 0.8, requireAllObjectives: true, minimumMedal: .silver)),
-        FlightLesson(
-            id: "fs-instrument-approach", title: "Instrument Approach", kind: .lesson, missionID: "ifr-approach",
+            id: "fs-instrument-approach", title: "Instrument Approach", unit: .instrument, missionID: "ifr-approach",
             licence: .instrumentRating,
             instructorBriefing: ["Fly the glideslope by instruments only. Stay on the centreline.",
                                  "Three seconds out of band is the limit."]),
         FlightLesson(
-            id: "fs-ir-checkride", title: "Instrument Rating Checkride", kind: .checkride, missionID: "ifr-approach",
+            id: "fs-ir-checkride", title: "Instrument Rating Checkride", unit: .instrument, kind: .checkride, missionID: "ifr-approach",
             licence: .instrumentRating,
             instructorBriefing: ["Instrument checkride. Hold the approach from start to touchdown."],
             criteria: CheckrideCriteria(minScoreFraction: 0.85, requireAllObjectives: true, minimumMedal: .silver)),
     ]
+
+    /// A lesson with reading and a quiz, and a flight after them when it has one.
+    private static func ground(_ id: String, _ title: String, _ unit: CourseUnit, _ mission: String?, _ groundLesson: String,
+                               _ tip: String? = nil) -> FlightLesson {
+        FlightLesson(id: id, title: title, unit: unit, missionID: mission,
+                     instructorBriefing: [mission == nil ? "Read the lesson and pass the quiz." : "Read the lesson and pass the quiz, then fly it."]
+                        + (tip.map { [$0] } ?? []),
+                     groundLessonID: groundLesson)
+    }
 
     public static func lesson(id: String) -> FlightLesson? { lessons.first { $0.id == id } }
 
@@ -178,10 +230,14 @@ public struct FlightSchoolProgress: Sendable, Codable, Equatable {
     public var bestQuizScores: [String: Int] = [:]
     /// Answers so far in a quiz left part way, per ground lesson id, so the pilot can stop at any time and pick it up later.
     public var quizAnswers: [String: [Int]] = [:]
+    /// The practice written test in progress, or nil.
+    public var writtenTest: WrittenTest?
+    /// Percent scored on each finished practice written test, oldest first.
+    public var writtenTestScores: [Int] = []
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case version, completedLessonIDs, licences, checkrideAttempts, bestQuizScores, quizAnswers }
+    enum CodingKeys: String, CodingKey { case version, completedLessonIDs, licences, checkrideAttempts, bestQuizScores, quizAnswers, writtenTest, writtenTestScores }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -191,6 +247,8 @@ public struct FlightSchoolProgress: Sendable, Codable, Equatable {
         checkrideAttempts = try c.decodeIfPresent([String: Int].self, forKey: .checkrideAttempts) ?? [:]
         bestQuizScores = try c.decodeIfPresent([String: Int].self, forKey: .bestQuizScores) ?? [:]
         quizAnswers = try c.decodeIfPresent([String: [Int]].self, forKey: .quizAnswers) ?? [:]
+        writtenTest = (try? c.decodeIfPresent(WrittenTest.self, forKey: .writtenTest)) ?? nil
+        writtenTestScores = try c.decodeIfPresent([Int].self, forKey: .writtenTestScores) ?? []
         sanitize()
     }
 
@@ -210,6 +268,9 @@ public struct FlightSchoolProgress: Sendable, Codable, Equatable {
         }
         bestQuizScores = scores
         quizAnswers = quizAnswers.filter { GroundSchool.lesson(id: $0.key) != nil }
+        // A test whose questions have changed since cannot be marked fairly.
+        if writtenTest?.isSound == false { writtenTest = nil }
+        writtenTestScores = writtenTestScores.suffix(20).map { min(100, max(0, $0)) }
     }
 
     public func isCompleted(_ lesson: FlightLesson) -> Bool { completedLessonIDs.contains(lesson.id) }
@@ -230,7 +291,7 @@ public struct FlightSchoolProgress: Sendable, Codable, Equatable {
 
     /// The flight opens when the lesson is unlocked and its quiz, if it has one, is passed.
     public func isReadyToFly(_ lesson: FlightLesson) -> Bool {
-        isUnlocked(lesson) && (lesson.groundLesson.map(hasPassedQuiz) ?? true)
+        lesson.missionID != nil && isUnlocked(lesson) && (!lesson.quizComesFirst || (lesson.groundLesson.map(hasPassedQuiz) ?? true))
     }
 
     /// The quiz as the pilot left it, or a new one.
@@ -252,6 +313,26 @@ public struct FlightSchoolProgress: Sendable, Codable, Equatable {
     public mutating func recordQuiz(_ lesson: GroundLesson, correct: Int) {
         let score = min(lesson.quiz.count, max(0, correct))
         bestQuizScores[lesson.id] = max(bestQuizScores[lesson.id] ?? 0, score)
+        completeQuizOnlyLessons()
+    }
+
+    /// A lesson without a flight is complete once its quiz is passed and it is open.
+    private mutating func completeQuizOnlyLessons() {
+        for lesson in FlightSchoolCurriculum.lessons where lesson.missionID == nil && !isCompleted(lesson) && isUnlocked(lesson) {
+            if let ground = lesson.groundLesson, hasPassedQuiz(ground) { completedLessonIDs.append(lesson.id) }
+        }
+    }
+
+    /// Marks the written test and clears it, so the next one starts fresh. A pass completes its lesson if that is open.
+    @discardableResult
+    public mutating func finishWrittenTest(_ test: WrittenTest) -> WrittenTestResult {
+        let result = test.result
+        writtenTest = nil
+        writtenTestScores = (writtenTestScores + [result.percent]).suffix(20)
+        for lesson in FlightSchoolCurriculum.lessons where lesson.kind == .writtenTest && result.passed && isUnlocked(lesson) && !isCompleted(lesson) {
+            completedLessonIDs.append(lesson.id)
+        }
+        return result
     }
 
     /// The first lesson not yet passed, or nil when the course is finished.
@@ -264,7 +345,7 @@ public struct FlightSchoolProgress: Sendable, Codable, Equatable {
     /// A passed checkride grants its licence. A failed one changes nothing but the attempt count.
     @discardableResult
     public mutating func record(lesson: FlightLesson, result: MissionResult) -> CheckrideVerdict? {
-        guard isReadyToFly(lesson), let mission = MissionCatalog.mission(id: lesson.missionID) else { return nil }
+        guard isReadyToFly(lesson), let mission = lesson.mission else { return nil }
         let verdict = lesson.verdict(for: result, mission: mission)
         if lesson.kind == .checkride {
             checkrideAttempts[lesson.id] = min(MissionRecord.limit, (checkrideAttempts[lesson.id] ?? 0) + 1)
@@ -314,6 +395,21 @@ public struct FlightSchoolStore: Sendable {
         progress.saveQuiz(attempt)
         try save(progress)
         return progress
+    }
+
+    /// Keeps the written test's place.
+    public func saveWrittenTest(_ test: WrittenTest?) throws {
+        var progress = load()
+        progress.writtenTest = test
+        try save(progress)
+    }
+
+    @discardableResult
+    public func finishWrittenTest(_ test: WrittenTest) throws -> WrittenTestResult {
+        var progress = load()
+        let result = progress.finishWrittenTest(test)
+        try save(progress)
+        return result
     }
 
     /// Records a flown lesson and saves it. Returns the instructor's verdict, or nil when the lesson is locked.

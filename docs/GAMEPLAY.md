@@ -64,23 +64,33 @@ which unlocks Twin Bandits. A test plays the whole chain to make sure nothing de
 
 ## Ground school
 
-- A flight school lesson can carry a ground lesson (`FlightLesson.groundLessonID`): reading, a quiz, and the steps of
-  the matching flight. The flight opens once the quiz is passed. The course has no dates or daily limits, and every quiz
-  answer is saved, so a learner can stop at any time and pick it up later.
-- The first is "Four Forces, Straight and Level", second in the course. It is written for US private pilot training from
-  the FAA handbooks it cites. Its quiz has three choices per question, like the FAA knowledge test, but the questions are
-  original.
-- Its mission `straight-and-level` uses the `holdLevel` objective: height, heading and airspeed all inside their limits at
-  once. The limits (200 ft, 20 degrees, 10 knots) are the ones in FAA-S-ACS-6C, task VIII.A. How long to hold is our choice.
-  The HUD line under the timer says what to fix (`MissionRuntime.coaching`).
-- The second is "Level Turns". Its mission `level-turns` uses the `levelTurn` objective: turn a given number of degrees at a
-  given bank, then hold the new heading with the wings level. The turn is counted from where it starts, so going the wrong
-  way round does not finish it. The limits (200 ft, 10 degrees, 10 knots) are the ones in FAA-S-ACS-6C, task VIII.D; the
-  bank angles are our choice.
+- The Private Pilot course has 26 steps in five parts (`CourseUnit`), listed in `FlightSchoolCurriculum.lessons`: 24 lessons,
+  a practice written test and a checkride. The course has no dates or daily limits. Every answer is saved, so a learner can
+  stop at any time and pick it up later.
+- A flight school lesson can carry a ground lesson (`FlightLesson.groundLessonID`): reading, a quiz, and the steps of the
+  matching flight. The flight opens once the quiz is passed, except on the Discovery Flight, where it can come first
+  (`quizComesFirst`). Pilot rules, flight rules, weather, weather reports and decisions have no flight. Passing the quiz
+  completes them.
+- Lessons are written for US private pilot training from the FAA handbooks and rules they cite, read in December 2026. Every
+  question has three choices, like the FAA knowledge test, but is our own.
+- Tables (`GroundTable`) have at most three columns, to fit a phone. Drawings (`GroundDrawing`) are plain values on a canvas
+  320 wide, so the app and a web page can draw the same picture.
+- `WrittenTest` follows the FAA's Private Pilot Airplane test: 60 questions, two hours, 70% to pass, no feedback until the
+  end. It draws from every lesson, taking each one's `examQuestions` before its quiz. The clock runs only while the test is on screen.
+- The flights are in `MissionCatalog+Lessons.swift`. `CourseFlightTests` flies each one with a simple autopilot over the real
+  terrain at the default airport, following the lesson's steps. Limits follow FAA-S-ACS-6C unless a comment says otherwise.
+- Missions made for lessons can start with everything off (`coldStart`), at night (`night`), at another weight
+  (`allUpMass`), with airspace to stay out of (`airspace`), or without coaching (`quiet`, for the checkride).
+  `MissionFlight` sets these up for both the app and the tests.
+- The HUD line under the timer says what to fix (`MissionRuntime.coaching`). Radar and health bars show only when the
+  aircraft is armed or damaged.
+- What the flights cannot show yet: taxiing uses the runway because there is no taxiway map, the airspace on the airspace
+  flight is made up, headings are true because there is no magnetic variation, there is no VOR receiver, and lessons have
+  no live weather.
 - Every lesson, checkride and the first-flight tutorial is flown in `FlightSchoolCurriculum.aircraft`, the Cessna 172S.
   Lesson speeds are indicated airspeed, so they match the 172's gauge. The power and trim in a lesson's flight steps are
   for that aircraft: `LessonAircraftTests` flies the lessons in it, and `GroundSchoolTests` and
   `LevelTurnTests` check the numbers, so a change to the 172's flight model that makes the text wrong fails a test.
-- To add a lesson: write it in its own `GroundLesson+Name.swift`, add it to `GroundSchool.lessons`, and name it in a
+- To add a lesson: write it in a `GroundLesson+Name.swift`, add it to `GroundSchool.lessons`, and name it in a
   `FlightLesson`. `GroundSchoolTests` checks every lesson.
-- `GroundLessonView` (SwiftUI) needs a look on an iPhone, iPad and Mac. It cannot be run on Linux.
+- `GroundLessonView` and `WrittenTestView` (SwiftUI) need a look on an iPhone, iPad and Mac. It cannot be run on Linux.

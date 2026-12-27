@@ -7,8 +7,10 @@ import SwiftUI
 import SFGameplay
 
 struct GroundLessonView: View {
+    let flightLesson: FlightLesson
     let lesson: GroundLesson
     let onFly: () -> Void
+    @Environment(\.dismiss) private var dismiss
 
     private enum Step: String, CaseIterable, Identifiable {
         case read = "Read", quiz = "Quiz", fly = "Fly"
@@ -20,20 +22,23 @@ struct GroundLessonView: View {
     @State private var progress: FlightSchoolProgress
     @State private var saveError: String?
 
-    init(lesson: GroundLesson, onFly: @escaping () -> Void) {
+    private var hasFlight: Bool { flightLesson.missionID != nil }
+
+    init(flightLesson: FlightLesson, lesson: GroundLesson, onFly: @escaping () -> Void) {
+        self.flightLesson = flightLesson
         self.lesson = lesson
         self.onFly = onFly
         let saved = FlightSchoolStore(url: FlightSchoolStore.defaultURL).load()
         let attempt = saved.quizAttempt(lesson)
         _progress = State(initialValue: saved)
         _attempt = State(initialValue: attempt)
-        _step = State(initialValue: !attempt.answers.isEmpty ? .quiz : (saved.hasPassedQuiz(lesson) ? .fly : .read))
+        _step = State(initialValue: !attempt.answers.isEmpty ? .quiz : (saved.hasPassedQuiz(lesson) && flightLesson.missionID != nil ? .fly : .read))
     }
 
     var body: some View {
         VStack(spacing: 0) {
             Picker("Step", selection: $step) {
-                ForEach(Step.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(hasFlight ? Step.allCases : [.read, .quiz]) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
             .padding()
@@ -63,7 +68,9 @@ struct GroundLessonView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(section.heading).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 if let figure = section.figure { GroundFigureView(figure: figure) }
+                if let drawing = section.drawing { GroundDrawingView(drawing: drawing) }
                 ForEach(section.paragraphs, id: \.self) { Text($0) }
+                if let table = section.table { GroundTableView(table: table) }
                 ForEach(section.points, id: \.self) { Label($0, systemImage: "checkmark").font(.callout.weight(.medium)) }
                 Text(section.source).font(.caption).foregroundStyle(.secondary)
             }
@@ -81,7 +88,7 @@ struct GroundLessonView: View {
 
     @ViewBuilder private var quiz: some View {
         if let question = attempt.current {
-            Text("Question \(attempt.index + 1) of \(lesson.quiz.count). \(lesson.passMark) right answers open the flight.")
+            Text("Question \(attempt.index + 1) of \(lesson.quiz.count). \(lesson.passMark) right answers \(hasFlight && flightLesson.quizComesFirst ? "open the flight" : "pass it").")
                 .font(.subheadline).foregroundStyle(.secondary)
             Text(question.prompt).font(.title3.bold())
             VStack(spacing: 10) {
@@ -100,10 +107,10 @@ struct GroundLessonView: View {
             }
         } else {
             Text("\(attempt.correct) of \(lesson.quiz.count) right").font(.title2.bold())
-            Text(attempt.passed ? "You passed. The flight is open."
-                 : "You need \(lesson.passMark) to open the flight. Read the lesson again and have another try.")
+            Text(attempt.passed ? (hasFlight ? "You passed. The flight is open." : "You passed. That completes this lesson.")
+                 : "You need \(lesson.passMark) to pass. Read the lesson again and have another try.")
             if let saveError { Text(saveError).font(.callout).foregroundStyle(.red) }
-            if attempt.passed { wideButton("See the flight") { step = .fly } }
+            if attempt.passed { wideButton(hasFlight ? "See the flight" : "Back to the course") { if hasFlight { step = .fly } else { dismiss() } } }
             else { wideButton("Read the lesson again") { attempt = QuizAttempt(lesson: lesson); step = .read } }
             Button("Take the quiz again") { attempt = QuizAttempt(lesson: lesson) }
         }
@@ -142,14 +149,14 @@ struct GroundLessonView: View {
     // MARK: Fly
 
     @ViewBuilder private var flight: some View {
-        let open = progress.hasPassedQuiz(lesson)
+        let open = progress.isReadyToFly(flightLesson)
         ForEach(Array(lesson.flightSteps.enumerated()), id: \.element.id) { index, item in
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(index + 1). \(item.title)").font(.headline)
                 Text(item.detail)
             }
         }
-        Text("The instructor tells you what to fix as you fly. Each step ends once you have held the height, heading and speed it asks for.")
+        Text("The instructor tells you what to fix as you fly. The next step begins as soon as you have done the one before it.")
             .font(.callout).foregroundStyle(.secondary)
         if !open { Text("Pass the quiz to open this flight.").font(.callout.weight(.medium)) }
         wideButton(open ? "Start the flight" : "Take the quiz") {
@@ -161,6 +168,107 @@ struct GroundLessonView: View {
         Button(action: action) { Text(title).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4) }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
+    }
+}
+
+/// A table that fits a phone held upright. The first column is the one to look things up in.
+struct GroundTableView: View {
+    let table: GroundTable
+
+    var body: some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 8) {
+            GridRow {
+                ForEach(Array(table.columns.enumerated()), id: \.offset) { _, name in Text(name) }
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
+                Divider()
+                GridRow {
+                    ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
+                        Text(cell).font(column == 0 ? .callout.weight(.semibold) : .callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// Draws a `GroundDrawing`, scaled to the width it gets.
+struct GroundDrawingView: View {
+    let drawing: GroundDrawing
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Canvas { context, size in
+                let k = size.width / GroundDrawing.width
+                for mark in drawing.marks { Self.draw(mark, in: context, scale: k) }
+            }
+            .aspectRatio(GroundDrawing.width / drawing.height, contentMode: .fit)
+            Text(drawing.caption).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .padding(12)
+        .frame(maxWidth: 460)
+        .frame(maxWidth: .infinity)
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(drawing.label)
+    }
+
+    private static func draw(_ mark: DrawingMark, in context: GraphicsContext, scale k: CGFloat) {
+        let points = mark.points.map { CGPoint(x: $0.x * k, y: $0.y * k) }
+        guard let first = points.first else { return }
+        let shade = color(mark.color)
+        switch mark.kind {
+        case .line, .area:
+            var path = Path()
+            path.addLines(points)
+            if mark.kind == .area {
+                path.closeSubpath()
+                context.fill(path, with: .color(shade))
+            } else {
+                context.stroke(path, with: .color(shade), style: StrokeStyle(
+                    lineWidth: mark.size * k, lineCap: mark.dashed ? .butt : .round, lineJoin: .round, dash: mark.dashed ? [7 * k, 5 * k] : []))
+            }
+        case .arrow:
+            guard let last = points.last else { return }
+            let angle = atan2(last.y - first.y, last.x - first.x), head = 10 * k, half = 6 * k
+            let neck = CGPoint(x: last.x - head * cos(angle), y: last.y - head * sin(angle))
+            var line = Path()
+            line.addLines([first, neck])
+            context.stroke(line, with: .color(shade), lineWidth: mark.size * k)
+            var tip = Path()
+            tip.addLines([last, CGPoint(x: neck.x + half * sin(angle), y: neck.y - half * cos(angle)),
+                          CGPoint(x: neck.x - half * sin(angle), y: neck.y + half * cos(angle))])
+            tip.closeSubpath()
+            context.fill(tip, with: .color(shade))
+        case .circle:
+            let r = mark.size * k
+            context.fill(Path(ellipseIn: CGRect(x: first.x - r, y: first.y - r, width: 2 * r, height: 2 * r)), with: .color(shade))
+        case .text:
+            let anchor: UnitPoint = mark.anchor < 0 ? .trailing : (mark.anchor > 0 ? .leading : .center)
+            context.draw(Text(mark.text).font(.system(size: mark.size * k, weight: .semibold)).foregroundStyle(shade), at: first, anchor: anchor)
+        }
+    }
+
+    private static func color(_ color: DrawingColor) -> Color {
+        switch color {
+        case .ink: .primary
+        case .muted: .secondary
+        case .blue: .blue
+        case .green: .green
+        case .red: .red
+        case .orange: .orange
+        case .yellow: .yellow
+        case .white: .white
+        case .black: .black
+        case .sky: .cyan.opacity(0.2)
+        case .ground: .brown
+        case .pavement: Color(white: 0.4)
+        }
     }
 }
 

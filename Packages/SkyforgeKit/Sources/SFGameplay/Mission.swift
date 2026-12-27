@@ -106,6 +106,53 @@ public struct LevelTurn: Sendable, Codable, Equatable {
     }
 }
 
+/// A climb or descent at one airspeed, levelling off at a new height and holding it.
+public struct AltitudeChange: Sendable, Codable, Equatable {
+    /// Indicated airspeed on the way (m/s).
+    public var airspeed: Double
+    public var airspeedTolerance: Double
+    /// Height, heading and speed to hold afterwards. The heading counts on the way too.
+    public var levelOff: LevelHold
+
+    public init(airspeed: Double, airspeedTolerance: Double, levelOff: LevelHold) {
+        self.airspeed = airspeed; self.airspeedTolerance = airspeedTolerance; self.levelOff = levelOff
+    }
+}
+
+/// A practice stall and its recovery.
+public struct StallPractice: Sendable, Codable, Equatable {
+    /// True for a stall in a climb at high power, false for one at idle.
+    public var powerOn: Bool
+    /// Height loss for full marks (m). Losing more costs points.
+    public var heightLoss: Double
+    /// Going lower than this above the ground ends the flight (m).
+    public var minAGL: Double
+    /// A stall counts only at or below this indicated airspeed (m/s), so a sharp pull at speed does not.
+    public var entryAirspeed: Double
+    /// Indicated airspeed that counts as flying again (m/s).
+    public var recoveredAirspeed: Double
+
+    public init(powerOn: Bool, heightLoss: Double, minAGL: Double, entryAirspeed: Double, recoveredAirspeed: Double) {
+        self.powerOn = powerOn; self.heightLoss = heightLoss; self.minAGL = minAGL
+        self.entryAirspeed = entryAirspeed; self.recoveredAirspeed = recoveredAirspeed
+    }
+}
+
+/// A cylinder of controlled airspace to stay out of. Heights are metres above the runway.
+public struct MissionAirspace: Sendable, Codable, Equatable {
+    public var name: String
+    public var along: Double
+    public var right: Double
+    public var radius: Double
+    public var floor: Double
+    public var ceiling: Double
+
+    public init(name: String, along: Double, right: Double, radius: Double, floor: Double, ceiling: Double) {
+        self.name = name; self.along = along; self.right = right; self.radius = radius
+        self.floor = floor; self.ceiling = ceiling
+    }
+}
+
 public enum ObjectiveKind: Sendable, Codable, Equatable {
     /// Become airborne and reach this height above the ground.
     case takeoff(minHeightAGL: Double)
@@ -149,6 +196,29 @@ public enum ObjectiveKind: Sendable, Codable, Equatable {
     case holdLevel(LevelHold)
     /// Turn at one height and speed, roll out on a heading and hold it with the wings level.
     case levelTurn(LevelTurn)
+    /// Climb or descend at a set speed, then level off and hold.
+    case changeAltitude(AltitudeChange)
+    /// Set all of these switches and levers. Needs the aircraft's systems in the flight sample.
+    case checklist([CheckItem])
+    /// Taxi to the waypoint without going faster than `maxSpeed` (m/s over the ground).
+    case taxi(MissionWaypoint, maxSpeed: Double)
+    /// Hold an indicated airspeed (m/s) for `hold` seconds at any height, as in a glide.
+    case holdAirspeed(Double, tolerance: Double, hold: Double)
+    /// Stall the wing on purpose, then recover.
+    case stall(StallPractice)
+    /// Come down below `belowAGL` over the runway, then climb away to `up` without touching down.
+    case goAround(belowAGL: Double, up: Double)
+    /// Take off and be `height` above the ground within `distance` metres of where the run began.
+    case shortTakeoff(distance: Double, height: Double)
+    /// Land as in `land` and stop before `stopBy` metres past the threshold.
+    case shortLanding(aimAlong: Double, zoneHalfLength: Double, maxSinkRate: Double, stopBy: Double)
+    /// Read a clearance back to the tower correctly. Needs a mission with `traffic`.
+    case towerClearance(TowerClearance)
+}
+
+/// A tower clearance the pilot has to read back.
+public enum TowerClearance: String, Sendable, Codable, Equatable {
+    case takeoff, land
 }
 
 public struct MissionObjective: Sendable, Codable, Equatable, Identifiable {
@@ -269,13 +339,24 @@ public struct MissionDefinition: Sendable, Codable, Equatable, Identifiable {
     public var traffic: Bool
     /// People to find on the ground (search and rescue). Referenced by `spotSurvivor` objectives.
     public var survivors: [SurvivorSpawn]
+    /// Airspace that ends the flight when entered.
+    public var airspace: [MissionAirspace]
+    /// Begin on the runway with every system off.
+    public var coldStart: Bool
+    /// Fly in the dark.
+    public var night: Bool
+    /// All-up mass (kg) to fly at instead of the aircraft's own. The balance point stays the same.
+    public var allUpMass: Double?
+    /// A checkride: the examiner names the task but gives no advice on flying it.
+    public var quiet: Bool
 
     public init(id: String, title: String, category: MissionCategory, briefing: String, difficulty: Int,
                 recommendedAircraft: String, allowedRoles: [AircraftRole] = [], spawn: MissionSpawn,
                 wind: MissionWind = MissionWind(), targets: [TargetSpawn] = [], objectives: [MissionObjective],
                 parTime: Double, timeLimit: Double? = nil, areaRadius: Double? = 40_000, unlock: UnlockRequirement = .none,
                 payload: [PayloadStation] = [], surface: GroundSurface = .paved, engineFailureAt: Double? = nil,
-                traffic: Bool = false, survivors: [SurvivorSpawn] = []) {
+                traffic: Bool = false, survivors: [SurvivorSpawn] = [], airspace: [MissionAirspace] = [],
+                coldStart: Bool = false, night: Bool = false, allUpMass: Double? = nil, quiet: Bool = false) {
         self.id = id; self.title = title; self.category = category; self.briefing = briefing
         self.difficulty = difficulty; self.recommendedAircraft = recommendedAircraft
         self.allowedRoles = allowedRoles; self.spawn = spawn; self.wind = wind; self.targets = targets
@@ -284,6 +365,7 @@ public struct MissionDefinition: Sendable, Codable, Equatable, Identifiable {
         self.payload = payload; self.surface = surface
         self.engineFailureAt = engineFailureAt; self.traffic = traffic
         self.survivors = survivors
+        self.airspace = airspace; self.coldStart = coldStart; self.night = night; self.allUpMass = allUpMass; self.quiet = quiet
     }
 
     public var isMilitary: Bool { category == .military }
@@ -299,6 +381,9 @@ public struct MissionDefinition: Sendable, Codable, Equatable, Identifiable {
         var out: [String] = []
         if objectives.isEmpty { out.append("no objectives") }
         if let at = engineFailureAt, at < 0 { out.append("engine failure time is negative") }
+        if let m = allUpMass, !(m > 0) { out.append("bad all-up mass") }
+        if coldStart && !spawn.onRunway { out.append("a cold start has to be on the runway") }
+        for a in airspace where a.radius <= 0 || a.ceiling <= a.floor { out.append("\(a.name): bad airspace size") }
         let ids = Set(targets.map(\.id))
         if ids.count != targets.count { out.append("duplicate target ids") }
         let survivorIDs = Set(survivors.map(\.id))
@@ -356,6 +441,24 @@ public struct MissionDefinition: Sendable, Codable, Equatable, Identifiable {
                 if !t.rollOut.isSound || abs(t.degrees) <= t.rollOut.headingToleranceDeg || !(10...60).contains(t.bankDeg) {
                     out.append("\(o.id): bad turn limits")
                 }
+            case .changeAltitude(let c):
+                if !c.levelOff.isSound || c.airspeedTolerance <= 0 || c.airspeed <= c.airspeedTolerance { out.append("\(o.id): bad climb limits") }
+            case .checklist(let items):
+                if items.isEmpty { out.append("\(o.id): empty checklist") }
+            case .taxi(let wp, let speed):
+                if wp.radius <= 0 || speed <= 0 { out.append("\(o.id): bad taxi limits") }
+            case .holdAirspeed(let v, let tol, let hold):
+                if tol <= 0 || v <= tol || hold <= 0 { out.append("\(o.id): bad airspeed limits") }
+            case .stall(let p):
+                if p.heightLoss <= 0 || p.minAGL <= 0 || p.entryAirspeed <= 0 || p.recoveredAirspeed <= 0 { out.append("\(o.id): bad stall limits") }
+            case .goAround(let below, let up):
+                if below <= 0 || up <= below { out.append("\(o.id): bad go-around heights") }
+            case .shortTakeoff(let distance, let height):
+                if distance <= 0 || height <= 0 { out.append("\(o.id): bad takeoff limits") }
+            case .shortLanding(let aim, let zone, let maxSink, let stopBy):
+                if zone <= 0 || maxSink <= 0 || stopBy <= aim { out.append("\(o.id): bad landing limits") }
+            case .towerClearance:
+                if !traffic { out.append("\(o.id): no tower at this field") }
             case .takeoff, .flyTo: break
             }
         }

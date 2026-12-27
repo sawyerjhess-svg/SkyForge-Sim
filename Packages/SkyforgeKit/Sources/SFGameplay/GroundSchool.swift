@@ -23,13 +23,15 @@ public struct GroundSection: Sendable, Codable, Equatable, Identifiable {
     /// Short facts to remember, shown as a list.
     public var points: [String]
     public var figure: GroundFigure?
+    public var drawing: GroundDrawing?
+    public var table: GroundTable?
     /// Where the teaching comes from, such as "Pilot's Handbook, pages 5-1 and 5-2".
     public var source: String
 
     public init(id: String, heading: String, paragraphs: [String], points: [String] = [], figure: GroundFigure? = nil,
-                source: String) {
+                drawing: GroundDrawing? = nil, table: GroundTable? = nil, source: String) {
         self.id = id; self.heading = heading; self.paragraphs = paragraphs
-        self.points = points; self.figure = figure; self.source = source
+        self.points = points; self.figure = figure; self.drawing = drawing; self.table = table; self.source = source
     }
 }
 
@@ -76,18 +78,28 @@ public struct GroundLesson: Sendable, Codable, Equatable, Identifiable {
     public var quiz: [QuizQuestion]
     /// Right answers needed to open the flight.
     public var passMark: Int
+    /// Empty for a lesson that is reading and a quiz only.
     public var flightSteps: [FlightStep]
     public var references: [GroundReference]
+    /// More questions on the same subject, kept for the practice written test so it is not only a repeat of the quizzes.
+    public var examQuestions: [QuizQuestion]
 
     public init(id: String, title: String, summary: String, minutes: Int, sections: [GroundSection], quiz: [QuizQuestion],
-                passMark: Int, flightSteps: [FlightStep], references: [GroundReference]) {
+                passMark: Int, flightSteps: [FlightStep] = [], references: [GroundReference], examQuestions: [QuizQuestion] = []) {
         self.id = id; self.title = title; self.summary = summary; self.minutes = minutes; self.sections = sections
         self.quiz = quiz; self.passMark = passMark; self.flightSteps = flightSteps; self.references = references
+        self.examQuestions = examQuestions
     }
 }
 
 public enum GroundSchool {
-    public static let lessons: [GroundLesson] = [.fourForces, .levelTurns]
+    /// In course order.
+    public static let lessons: [GroundLesson] = [
+        .discovery, .fourForces, .levelTurns, .climbsAndDescents, .engineAndSystems, .flightInstruments, .slowFlightAndStalls, .steepTurns,
+        .airports, .radioAndTower, .trafficPattern, .crosswinds, .performance, .weightAndBalance, .emergencies,
+        .pilotRules, .flightRules, .airspaceAndCharts, .weather, .weatherReports,
+        .tripPlanning, .navigationAids, .nightFlying, .decisions,
+    ]
 
     public static func lesson(id: String) -> GroundLesson? { lessons.first { $0.id == id } }
 }

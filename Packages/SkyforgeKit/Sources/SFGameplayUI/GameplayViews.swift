@@ -144,7 +144,7 @@ public struct MissionHUDView: View {
             case .some(.failed(let reason)): Text("Mission failed: \(reason)").font(.title3.bold()).foregroundStyle(.red)
             default: EmptyView()
             }
-            CombatPanelView(hud: hud)
+            if hud.showsCombat { CombatPanelView(hud: hud) }
         }
         .padding(12)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
