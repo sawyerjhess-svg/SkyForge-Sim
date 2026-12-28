@@ -2,6 +2,8 @@
 
 This gets SkyForge onto your iPhone, iPad and Mac through TestFlight, with no Mac of your own. GitHub builds and signs the app on a Mac in the cloud, then uploads it to App Store Connect. You do the Apple and GitHub clicks below once. After that, each build is one button press.
 
+No paid membership? [INSTALL_ON_IPHONE.md](INSTALL_ON_IPHONE.md) installs the app on your own iPhone for free, from a Windows PC.
+
 Nothing here needs a password or key pasted into chat. You create the keys yourself and add them to GitHub as secrets. Keep every key and password private.
 
 ## What you need

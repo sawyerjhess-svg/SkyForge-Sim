@@ -3,6 +3,10 @@ name: iOS build (Intel Mac)
 # Compiles the app for iPhone and iPad on an Intel Mac. GitHub has had too few Apple silicon runners to start the
 # `apple` job in ci.yml, and Linux skips every SwiftUI, CoreMotion and Metal file, so without this nothing compiles
 # the app. It builds only: the package tests, Metal checks and frame-time gate stay in ci.yml.
+#
+# A manual run also makes SkyForge.ipa, an unsigned Release build for installing on your own iPhone with a free
+# Apple Account. The installer on your computer signs it, so no key or Apple password ever reaches GitHub.
+# Steps: docs/INSTALL_ON_IPHONE.md.
 
 on:
   pull_request:
@@ -38,4 +42,56 @@ jobs:
         with:
           name: ios-device-build-log
           path: ios-build.log
+          if-no-files-found: ignore
+
+  ipa:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        run: |
+          if [ -d /Applications/Xcode_26.6.app ]; then sudo xcode-select -s /Applications/Xcode_26.6.app; fi
+          xcodebuild -version
+      - name: Archive (unsigned, Release)
+        run: |
+          set -o pipefail
+          xcodebuild archive -project SKYFORGE.xcodeproj -scheme SKYFORGE -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/SkyForge.xcarchive \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" CODE_SIGNING_ALLOWED=NO \
+            | tee ipa-build.log | grep -E '(error|warning):|ARCHIVE'
+      - name: Package and check the .ipa
+        run: |
+          set -euo pipefail
+          APP=$(find build/SkyForge.xcarchive/Products/Applications -maxdepth 1 -name '*.app' | head -n 1)
+          PLIST="$APP/Info.plist"
+          read_key() { /usr/libexec/PlistBuddy -c "Print :$1" "$PLIST"; }
+          EXE="$APP/$(read_key CFBundleExecutable)"
+          lipo -archs "$EXE" | tee archs.txt
+          grep -qw arm64 archs.txt
+          echo "Bundle ID $(read_key CFBundleIdentifier), build $(read_key CFBundleVersion), needs iOS $(read_key MinimumOSVersion)"
+          # Resource bundles hold the airports and textures; without them the app crashes when it opens one.
+          find "$APP" -maxdepth 1 -name '*.bundle' | tee bundles.txt
+          test -s bundles.txt
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry SkyForge.ipa Payload
+          ls -lh SkyForge.ipa
+          shasum -a 256 SkyForge.ipa
+      - name: Upload the .ipa
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: SkyForge-iPhone
+          path: SkyForge.ipa
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ipa-build-log
+          path: ipa-build.log
           if-no-files-found: ignore
