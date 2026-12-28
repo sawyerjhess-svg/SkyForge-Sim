@@ -88,12 +88,7 @@ public struct GameplaySession: Sendable {
         let frame = RunwayFrame(world: world)
         self.frame = frame
         // Carry the mission payload: the loaded mass, inertia and CG change the flight model.
-        let loaded: PlaneSpec = {
-            guard let load = mission?.payload, !load.isEmpty else { return aircraft }
-            var spec = aircraft
-            spec.config = WeightAndBalance(emptyMass: aircraft.config.mass, stations: load).applied(to: aircraft.config)
-            return spec
-        }()
+        let loaded = MissionFlight.loaded(aircraft, for: mission)
         self.aircraft = loaded
         engines = EngineOperations(engineCount: loaded.config.propulsion?.engineCount ?? 1)
         model = loaded.model
@@ -324,7 +319,7 @@ public struct GameplaySession: Sendable {
         let report = OwnshipReport(config: aircraft.config, positionNED: state.positionNED,
                                    velocityNED: state.velocityNED, onGround: onGround)
         _ = tower?.step(dt: dt, ownship: report, wind: ATCWind(windNED: environment.windNED))
-        director.towerErrors = tower?.status.complianceErrors ?? 0
+        if let status = tower?.status { director.noteTower(status) }
         environment.wakes = tower?.traffic.wakesNear(state.positionNED) ?? []
     }
 

@@ -59,6 +59,12 @@ public struct GameplayHUD: Sendable, Equatable {
     /// The last tower messages, oldest first.
     public var atcLines: [String] = []
 
+    /// Radar, health and countermeasures only matter once the aircraft is armed or damaged. Every aircraft carries flares, so
+    /// those do not count.
+    public var showsCombat: Bool {
+        cannonRounds > 0 || missiles > 0 || radarMissiles > 0 || min(airframeHealth, engineHealth, controlsHealth) < 1
+    }
+
     public var timeText: String {
         let s = Int(max(0, elapsed))
         return String(format: "%d:%02d", s / 60, s % 60)

@@ -11,19 +11,49 @@ private let limits = LevelHold(up: 900, altitudeTolerance: 61, headingToleranceD
     @Test func everyGroundLessonIsSoundAndUsed() {
         #expect(Set(GroundSchool.lessons.map(\.id)).count == GroundSchool.lessons.count)
         for lesson in GroundSchool.lessons {
-            #expect(!lesson.sections.isEmpty && !lesson.references.isEmpty && !lesson.flightSteps.isEmpty, "\(lesson.id)")
+            #expect(!lesson.sections.isEmpty && !lesson.references.isEmpty, "\(lesson.id)")
             #expect((1...lesson.quiz.count).contains(lesson.passMark), "\(lesson.id)")
-            #expect(Set(lesson.quiz.map(\.id)).count == lesson.quiz.count, "\(lesson.id)")
-            for q in lesson.quiz {
-                #expect(q.choices.indices.contains(q.answer) && Set(q.choices).count == q.choices.count, "\(q.id)")
+            let questions = lesson.quiz + lesson.examQuestions
+            #expect(Set(questions.map(\.id)).count == questions.count, "\(lesson.id)")
+            #expect(lesson.quiz.count == 5 && lesson.examQuestions.count >= 2, "\(lesson.id)")
+            for q in questions {
+                #expect(q.choices.count == 3 && q.choices.indices.contains(q.answer) && Set(q.choices).count == q.choices.count, "\(q.id)")
                 #expect(!q.explanation.isEmpty, "\(q.id)")
             }
             for s in lesson.sections { #expect(!s.source.isEmpty, "\(s.id) cites nothing") }
+            #expect(Set(lesson.sections.map(\.id)).count == lesson.sections.count, "\(lesson.id)")
             for r in lesson.references { #expect(r.url.hasPrefix("https://"), "\(r.title)") }
             #expect(FlightSchoolCurriculum.lessons.contains { $0.groundLessonID == lesson.id }, "\(lesson.id) is not in the course")
         }
         for lesson in FlightSchoolCurriculum.lessons where lesson.groundLessonID != nil {
             #expect(lesson.groundLesson != nil, "\(lesson.id) names a missing ground lesson")
+            #expect(lesson.groundLesson?.flightSteps.isEmpty == (lesson.missionID == nil), "\(lesson.id) describes its flight only when it has one")
+        }
+    }
+
+    /// A pilot who always picks the same place must not do better than chance, and no question is asked twice.
+    @Test func theAnswersAreSpreadOut() {
+        let all = GroundSchool.lessons.flatMap { $0.quiz + $0.examQuestions }
+        for place in 0..<3 {
+            let share = Double(all.filter { $0.answer == place }.count) / Double(all.count)
+            #expect((0.28...0.39).contains(share), "place \(place) is right \(share) of the time")
+        }
+        #expect(Set(all.map(\.prompt)).count == all.count)
+        for lesson in GroundSchool.lessons { #expect(Set(lesson.quiz.map(\.answer)).count == 3, "\(lesson.id)") }
+    }
+
+    @Test func tablesAndDrawingsAreSound() {
+        for lesson in GroundSchool.lessons {
+            for section in lesson.sections {
+                if let t = section.table {
+                    #expect((2...3).contains(t.columns.count) && !t.rows.isEmpty && t.rows.allSatisfy { $0.count == t.columns.count }, "\(lesson.id) \(section.id)")
+                }
+                guard let d = section.drawing else { continue }
+                #expect(!d.label.isEmpty && !d.caption.isEmpty && !d.marks.isEmpty, "\(lesson.id) \(section.id)")
+                for m in d.marks {
+                    #expect(m.points.allSatisfy { (0...GroundDrawing.width).contains($0.x) && (0...d.height).contains($0.y) }, "\(section.id) \(m)")
+                }
+            }
         }
     }
 
@@ -120,7 +150,7 @@ private let limits = LevelHold(up: 900, altitudeTolerance: 61, headingToleranceD
     // MARK: The real flight
 
     /// The default airport's real heights. Imagery and trees are tiny because the flight does not need them.
-    private static func defaultAirport() async throws -> RealWorldRegion {
+    static func defaultAirport() async throws -> RealWorldRegion {
         let p = RealWorldDetail.phone
         let detail = RealWorldDetail(nearHalf: p.nearHalf, nearStep: p.nearStep, midHalf: p.midHalf, midStep: p.midStep,
                                      farHalf: p.farHalf, farStep: p.farStep, imageryNearSize: 64, imageryFarSize: 64,
@@ -180,6 +210,18 @@ private let limits = LevelHold(up: 900, altitudeTolerance: 61, headingToleranceD
             let inputs = FlightModel(config: config).trimLevel(trueAirspeed: slow, altitude: 947).inputs
             #expect(abs(inputs.throttle - power) < 0.015, "\(knots) kt needs \(inputs.throttle)")
             #expect(abs(inputs.elevator / 0.5 - trim) < 0.015, "\(knots) kt needs \(inputs.elevator / 0.5) trim")
+        }
+    }
+
+    /// The turning flight stays near its start. Drifting several kilometres any way from there must still clear the hills.
+    @Test func theLevelTurnsAreaClearsTheTerrain() async throws {
+        let region = try await Self.defaultAirport()
+        let m = MissionCatalog.levelTurns, f = RunwayFrame(world: region)
+        for along in stride(from: m.spawn.along - 5_000, through: m.spawn.along + 8_000, by: 100) {
+            for right in stride(from: -5_000.0, through: 6_000, by: 200) {
+                let n = f.ned(along: along, right: right, up: 0)
+                #expect(m.spawn.up - (region.height(n.y, n.x) - f.elevation) > 300, "along \(along), right \(right)")
+            }
         }
     }
 

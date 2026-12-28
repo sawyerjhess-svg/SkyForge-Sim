@@ -233,6 +233,8 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         self.start = start
         self.location = location
         self.lesson = lesson
+        let aircraft = MissionFlight.loaded(aircraft, for: mission)
+        let coldAndDark = coldAndDark || mission?.coldStart == true
         spec = aircraft
         self.mission = mission
         tutorial = withTutorial ? TutorialEngine() : nil
@@ -264,14 +266,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
                                    mission: MissionDefinition?, filter: ControlFilter?,
                                    coldAndDark: Bool) -> (session: QuickFlightSession, director: GameplayDirector) {
         let frame = RunwayFrame(world: world)
-        let wind = mission?.wind.windNED(runwayHeading: frame.heading) ?? .zero
-        var s = QuickFlightSession(world: world, start: start, aircraft: spec.config, approachSpeed: spec.approachSpeed,
-                                   approachFlaps: spec.approachFlaps, wind: wind, coldAndDark: coldAndDark)
-        if let m = mission {
-            let (state, inputs) = GameplaySession.makeInitialState(spawn: m.spawn, aircraft: spec, frame: frame, wind: wind,
-                                                                   terrain: FlightWorldTerrain(world))
-            s.place(state: state, inputs: inputs)
-        }
+        var s = MissionFlight.makeSession(world: world, start: start, aircraft: spec, mission: mission, coldAndDark: coldAndDark)
         s.inputFilter = filter
         s.setSpeeds(spec.vSpeeds)
         // Keyboard and mouse defaults sit above the flight defaults. Touch layout (sensitivity, curve) and the
@@ -354,7 +349,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         if case .skyWorld = location { real = false } else { real = true }
         lightingAzimuth = real ? 200 : 255
         lightingHeight = real ? 300 : world.runwayElevation + 50
-        timeOfDay = real ? .day : .dusk
+        timeOfDay = mission?.night == true ? .night : (real ? .day : .dusk)
         let lighting = lightingForTimeOfDay()
         do { renderer = try WorldRenderer(device: device, colorFormat: .bgra8Unorm, lighting: lighting) }
         catch { status = .failed("Renderer: \(error)"); return }
@@ -506,7 +501,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         }
     }
 
-    /// Beginning with everything off is for free flight: lessons and missions start with the engine running.
+    /// Choosing to begin with everything off is for free flight. A mission starts that way only when it says so.
     var canStartCold: Bool { mission == nil && tutorial == nil }
 
     /// Moves a switch or lever in the systems tab.
@@ -519,7 +514,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
     }
 
     func restart(_ s: QuickFlightStart, coldAndDark cold: Bool = false) {
-        coldAndDark = cold && canStartCold
+        coldAndDark = (cold && canStartCold) || mission?.coldStart == true
         if coldAndDark { showingSystems = true }
         resetFlight(mission == nil ? s : start)
         crashed = false
@@ -696,6 +691,7 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         let lines = radio ? tower?.lines ?? [] : [], prompt = radio ? tower?.prompt : nil
         if atcLines != lines { atcLines = lines }
         if ownshipPrompt != prompt { ownshipPrompt = prompt }
+        if let tower { director.noteTower(tower.status) }
         session.setWakes(tower?.traffic.wakesNear(session.state.positionNED) ?? [])
     }
 
@@ -794,10 +790,12 @@ final class QuickFlightController: NSObject, ObservableObject, MTKViewDelegate {
         if session.crashed { recordFreeFlight(event: nil) }
         // Damage from the last step reaches the next flight step through the control path.
         session.inputFilter = GameplaySession.damagedControlFilter(base: controlFilter, damage: director.damage)
+        MissionFlight.applyFailures(mission, to: &session)
         guard !director.isFinished, let outputs = session.lastOutputs else { return }
         let snapshot = FlightSnapshot(time: session.time, state: session.state, outputs: outputs,
                                       flaps: session.inputs.flaps, heightAGL: session.heightAboveGround,
-                                      crashed: session.crashed, crashReason: session.crashed ? "Crashed into the ground" : nil)
+                                      crashed: session.crashed, crashReason: session.crashed ? "Crashed into the ground" : nil,
+                                      systems: session.systems)
         director.advance(dt: dt, snapshot: snapshot,
                          weaponInput: WeaponInput(fireGun: fireHeld, launchMissile: launchRequested, cycleTarget: cycleRequested,
                                                   launchRadarMissile: radarLaunchRequested),

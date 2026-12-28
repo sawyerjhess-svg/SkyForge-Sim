@@ -109,9 +109,10 @@ public struct InstrumentSystem: Sendable {
 
     public static func inHgToPa(_ v: Double) -> Double { v * 3_386.389 }
 
+    /// `mass` is the aircraft's, in kg, as the flight model used it for `outputs`; the ball needs it to find apparent gravity.
     public mutating func update(state s: AircraftState, outputs o: FlightOutputs, environment env: FlightEnvironment,
                                 inputs: ControlInputs, rpm: Double, dt: Double,
-                                mass: Double = AircraftConfig.sf1Trainer.mass) {
+                                mass: Double) {
         let alt = s.altitude
         let atm = ISA.state(geometricAltitude: env.originHeight + alt, temperatureOffset: env.temperatureOffset)
         // Static pressure source (blockage freezes it).
@@ -227,7 +228,7 @@ public struct InstrumentScenario: Sendable {
         let out = model.outputs(state, inputs: inputs, environment: environment)
         let rho = ISA.state(geometricAltitude: state.altitude).density
         system.update(state: state, outputs: out, environment: environment, inputs: inputs,
-                      rpm: PropellerRPM.rpm(throttle: inputs.throttle, trueAirspeed: out.trueAirspeed, density: rho), dt: dt)
+                      rpm: PropellerRPM.rpm(throttle: inputs.throttle, trueAirspeed: out.trueAirspeed, density: rho), dt: dt, mass: model.config.mass)
         state = model.step(state, inputs: inputs, environment: environment, dt: dt)
     }
 

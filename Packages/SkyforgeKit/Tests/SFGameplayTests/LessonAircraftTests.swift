@@ -3,6 +3,9 @@ import Foundation
 import SFMath
 import SFFlightModel
 import SFQuickFlight
+import SFSystems
+import SFATC
+import SFTraffic
 @testable import SFGameplay
 
 /// A lesson flown the way the app flies it: the quick-flight session (systems, flap motor, instruments) in the flight
@@ -11,18 +14,26 @@ struct LessonFlight {
     var session: QuickFlightSession
     var director: GameplayDirector
     let frame: RunwayFrame
+    let mission: MissionDefinition
+    private var tower: TowerSession?
     private var throttle: Double
+    /// How far round a turn is, for `flyTheLesson`.
+    var turned = 0.0
+    var previousNose: Double?
+    /// Least height above the ground on the way, away from the runway.
+    private(set) var leastHeight = Double.infinity
 
     init(world: any FlightWorld, mission: MissionDefinition) {
-        let spec = FlightSchoolCurriculum.aircraft
+        let spec = MissionFlight.loaded(FlightSchoolCurriculum.aircraft, for: mission)
+        self.mission = mission
         frame = RunwayFrame(world: world)
-        let wind = mission.wind.windNED(runwayHeading: frame.heading)
-        session = QuickFlightSession(world: world, start: .runway, aircraft: spec.config, approachSpeed: spec.approachSpeed,
-                                     approachFlaps: spec.approachFlaps, wind: wind)
-        let (state, inputs) = GameplaySession.makeInitialState(spawn: mission.spawn, aircraft: spec, frame: frame, wind: wind,
-                                                               terrain: FlightWorldTerrain(world))
-        session.place(state: state, inputs: inputs)
-        throttle = inputs.throttle
+        session = MissionFlight.makeSession(world: world, start: .runway, aircraft: spec, mission: mission)
+        throttle = session.inputs.throttle
+        if mission.traffic {
+            tower = TowerSession(runway: TrafficRunway(threshold: world.runwayThreshold, heading: world.runwayHeading,
+                                                       length: world.runwayLengthMetres, elevation: world.runwayElevation),
+                                 startsOnRunway: mission.spawn.onRunway)
+        }
         director = GameplayDirector(aircraft: spec, frame: frame, mission: mission)
         advance()
     }
@@ -32,13 +43,14 @@ struct LessonFlight {
     var isFinished: Bool { session.crashed || director.isFinished }
     var local: (along: Double, right: Double, up: Double) { frame.local(session.state.positionNED) }
 
-    /// One step. `course` is radians right of the runway heading. Give either a fixed `throttle` or `knots` to hold.
+    /// One step. `course` is radians right of the runway heading, or give a `bank` in degrees to turn at. Give either a
+    /// fixed `throttle` or `knots` to hold.
     mutating func step(course: Double, up: Double, climbLimit: Double = 5, throttle fixed: Double? = nil, knots wanted: Double = 90,
-                       flaps: Double = 0) {
+                       flaps: Double = 0, bank fixedBank: Double? = nil) {
         let s = session.state, e = s.attitude.euler, v = s.velocityNED
         let track = hypot(v.x, v.y) > 5 ? atan2(v.y, v.x) : e.yaw
         let off = Self.wrap(frame.heading + course - track)
-        let bank = max(-0.4, min(0.4, off * 1.2))
+        let bank = fixedBank.map { $0 * .pi / 180 } ?? max(-0.4, min(0.4, off * 1.2))
         let climb = max(-climbLimit, min(climbLimit, (up - local.up) * 0.15))
         let speed = max(20, session.lastOutputs?.trueAirspeed ?? 20)
         let pitch = max(-0.12, min(0.2, climb / speed + (session.lastOutputs?.alpha ?? 0.05) + (climb + v.z) * 0.02))
@@ -61,22 +73,41 @@ struct LessonFlight {
     }
 
     private mutating func advance() {
+        MissionFlight.applyFailures(mission, to: &session)
         session.step()
         guard let o = session.lastOutputs else { return }
+        if tower != nil {
+            let report = OwnshipReport(config: session.aircraft, positionNED: session.state.positionNED,
+                                       velocityNED: session.state.velocityNED, onGround: o.weightOnWheels)
+            _ = tower?.step(dt: QuickFlightSession.dt, ownship: report, wind: ATCWind(windNED: session.environment.windNED))
+            // The right readback is the one a pilot would pick: try each.
+            if let prompt = tower?.prompt { answer(prompt) }
+            if let status = tower?.status { director.noteTower(status) }
+        }
+        let p = local
+        if p.along < -1_500 || p.along > frame.length + 1_000 || abs(p.right) > 500 { leastHeight = min(leastHeight, session.heightAboveGround) }
         director.advance(dt: QuickFlightSession.dt,
                          snapshot: FlightSnapshot(time: session.time, state: session.state, outputs: o, flaps: session.inputs.flaps,
                                                   heightAGL: session.heightAboveGround, crashed: session.crashed,
-                                                  crashReason: session.crashed ? "Crashed into the ground" : nil),
+                                                  crashReason: session.crashed ? "Crashed into the ground" : nil, systems: session.systems),
                          weaponInput: WeaponInput())
     }
 
+    /// The right readback repeats every number and word of the clearance that matters, so it is the one closest to it.
+    private mutating func answer(_ prompt: OwnshipPrompt) {
+        let said = Set(prompt.text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }))
+        let scores = prompt.options.map { o in Set(o.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })).intersection(said).count }
+        if let best = scores.max(), let i = scores.firstIndex(of: best) { _ = tower?.readback(choice: i) }
+    }
+
     /// Takes off at full power, raising the nose at the 172's rotation speed.
-    mutating func takeOff() {
-        while !isFinished && session.heightAboveGround < 15 && session.time < 90 {
+    mutating func takeOff(rotate: Double = 55, pitch wanted: Double = 0.13, flaps: Double = 0, until height: Double = 15) {
+        while !isFinished && session.heightAboveGround < height && session.time < 90 {
             let e = session.state.attitude.euler, r = session.state.bodyRates
             var u = ControlInputs()
             u.throttle = 1
-            u.elevator = knots >= 55 ? max(-0.3, min(0.5, (0.13 - e.pitch) * 3 - r.y * 0.5)) : 0
+            u.flaps = flaps
+            u.elevator = knots >= rotate ? max(-0.3, min(0.7, (wanted - e.pitch) * 3 - r.y * 0.5)) : 0
             u.aileron = max(-1, min(1, -e.roll * 2 - r.x * 0.3))
             u.rudder = max(-1, min(1, Self.wrap(frame.heading - e.yaw) * 2 - r.z * 0.5))
             fly(u)
@@ -137,11 +168,19 @@ struct LessonFlight {
         let plane = FlightSchoolCurriculum.aircraft
         #expect(plane.id == AircraftCatalog.c172s.id)
         #expect(PlayerProgress().isUnlocked(plane))
-        for lesson in FlightSchoolCurriculum.lessons {
+        for lesson in FlightSchoolCurriculum.lessons where lesson.missionID != nil {
             let m = try mission(lesson.id)
             #expect(m.recommendedAircraft == plane.id, "\(lesson.id)")
             #expect(m.allowedRoles.isEmpty || m.allowedRoles.contains(plane.role), "\(lesson.id)")
         }
+    }
+
+    @Test func aLessonShowsNoRadarOrHealthBars() throws {
+        let f = LessonFlight(world: world, mission: try mission("fs-discovery"))
+        #expect(!f.director.hud(mach: 0.1, time: 0).showsCombat)
+        var hud = f.director.hud(mach: 0.1, time: 0)
+        hud.engineHealth = 0.5
+        #expect(hud.showsCombat)
     }
 
     @Test func anAirborneStartUsesAFlapSettingTheLeverHas() throws {
@@ -177,7 +216,7 @@ struct LessonFlight {
     }
 
     @Test func theCrosswindLandingCanBeFlown() throws {
-        var f = LessonFlight(world: world, mission: try mission("fs-crosswind"))
+        var f = LessonFlight(world: world, mission: MissionCatalog.precisionLanding)
         f.land(aim: 300, knots: 65, flaps: 2.0 / 3)
         #expect(f.result?.success == true, "\(f.result?.failureReason ?? "unfinished") at \(f.local)")
     }

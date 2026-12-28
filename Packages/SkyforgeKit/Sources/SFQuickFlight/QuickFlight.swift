@@ -684,7 +684,8 @@ public struct QuickFlightSession: Sendable {
         systems.update(conditions, dt: Self.dt)
         instruments.pitotBlocked = systems.pitotBlocked
         instruments.staticBlocked = systems.staticBlocked
-        instruments.update(state: state, outputs: o, environment: environment, inputs: applied, rpm: systems.engines[0].rpm, dt: Self.dt)
+        instruments.update(state: state, outputs: o, environment: environment, inputs: applied, rpm: systems.engines[0].rpm,
+                           dt: Self.dt, mass: model.config.mass)
         if systems.alternateStatic {
             // Cabin air is at slightly lower pressure in flight, so the altimeter and airspeed read a little high.
             let effect = min(1, o.trueAirspeed / 50)

@@ -12,6 +12,7 @@ Every network host the app (or tooling) contacts must be listed here. `tools/che
 | OpenStreetMap via Overpass | overpass-api.de | ODbL | "© OpenStreetMap contributors, ODbL" | Planned P3 (verify Overpass policy first) |
 | EOX Sentinel-2 cloudless 2016 | tiles.maps.eox.at | CC BY 4.0 (2016 layer only) | "Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)" | Optional, off by default, P3+ |
 | FAA handbooks and test standards | www.faa.gov | US government (public domain) | Listed under "FAA sources" in each ground school lesson | In use: links only, opened in the browser when tapped. The app downloads nothing from it |
+| US flight and accident reporting rules (14 CFR, 49 CFR) | www.ecfr.gov | US government (public domain) | Listed under "FAA sources" in the ground school lessons that use them | In use: links only, opened in the browser when tapped. The app downloads nothing from it |
 
 Tooling hosts (not used by the app): download.swift.org, swift.org, github.com (toolchain and SwiftPM).
 

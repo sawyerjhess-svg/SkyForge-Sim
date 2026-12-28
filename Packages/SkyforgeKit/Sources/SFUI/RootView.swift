@@ -48,7 +48,7 @@ public struct SkyforgeRootView: View {
         guard startDiscoveryFlight else { return }
         startDiscoveryFlight = false
         guard let lesson = FlightSchoolCurriculum.lesson(id: "fs-discovery"),
-              let mission = MissionCatalog.mission(id: lesson.missionID) else { return }
+              let mission = lesson.mission else { return }
         flightAircraft = FlightSchoolCurriculum.aircraft
         flightMission = mission
         flightLesson = lesson
@@ -58,7 +58,7 @@ public struct SkyforgeRootView: View {
 
     /// Flies one flight school lesson in the lesson's own mission, in the flight school's aircraft.
     private func startLesson(_ lesson: FlightLesson) {
-        guard let mission = MissionCatalog.mission(id: lesson.missionID) else { return }
+        guard let mission = lesson.mission else { return }
         flightAircraft = FlightSchoolCurriculum.aircraft
         flightMission = mission
         flightLesson = lesson

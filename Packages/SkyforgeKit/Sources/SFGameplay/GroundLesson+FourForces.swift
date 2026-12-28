@@ -107,5 +107,22 @@ public extension GroundLesson {
                             url: "https://www.faa.gov/regulations_policies/handbooks_manuals/aviation/airplane_handbook"),
             GroundReference(title: "Private Pilot for Airplane Category test standards, FAA-S-ACS-6C, task VIII.A",
                             url: "https://www.faa.gov/training_testing/testing/acs/private_airplane_acs_6.pdf"),
+        ],
+        examQuestions: [
+            QuizQuestion(
+                id: "x-stability", prompt: "An airplane said to be stable will",
+                choices: ["return to its steady flight by itself after a bump", "be hard to stall", "never need trimming"],
+                answer: 0,
+                explanation: "Stability is the tendency to come back to where it was. A stable airplane can still stall, and still needs trim."),
+            QuizQuestion(
+                id: "x-relative-wind", prompt: "The angle of attack is the angle between the wing's chord line and the",
+                choices: ["horizon", "relative wind", "longitudinal axis of the airplane"],
+                answer: 1,
+                explanation: "The chord line runs from the front edge of the wing to the back edge. The relative wind blows opposite to the way the airplane is moving."),
+            QuizQuestion(
+                id: "x-parasite", prompt: "When airspeed doubles, parasite drag becomes about",
+                choices: ["twice as large", "half as large", "four times as large"],
+                answer: 2,
+                explanation: "Parasite drag grows with the square of the speed: two times two is four."),
         ])
 }

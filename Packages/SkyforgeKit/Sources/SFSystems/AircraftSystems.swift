@@ -74,6 +74,8 @@ public struct EngineSystems: Sendable, Equatable {
 
     // State
     public internal(set) var running = false
+    /// Broken for good: it stops and does not start again. Set by `AircraftSystems.failEngine`.
+    public internal(set) var failed = false
     /// A running engine that has reached idle; jets make usable thrust only from here.
     public internal(set) var upToSpeed = false
     /// Propeller rpm, or percent of core speed for jets.
@@ -240,8 +242,14 @@ public struct AircraftSystems: Sendable, Equatable {
     public func canFire(_ i: Int, _ c: SystemsConditions) -> Bool {
         guard engines.indices.contains(i) else { return false }
         let e = engines[i]
+        if e.failed { return false }
         if layout.engineKind == .turbine { return e.fuelLever && e.lineFuel > 0 }
         return e.magnetos != .off && Self.mixtureStrength(e, c) > Self.leanestMixture && e.intakeIce < 0.95 && e.lineFuel > 0
+    }
+
+    /// Stops engine `i` for the rest of the flight. The propeller keeps windmilling in the air.
+    public mutating func failEngine(_ i: Int) {
+        if engines.indices.contains(i) { engines[i].failed = true }
     }
 
     /// The starter of engine `i` is held and has the power (or air) to turn it.
@@ -415,7 +423,7 @@ public struct AircraftSystems: Sendable, Equatable {
     }
 
     private func stepTurbine(_ e: inout EngineSystems, _ i: Int, _ c: SystemsConditions, _ dt: Double) {
-        if e.running && !(e.fuelLever && e.lineFuel > 0) { e.running = false; e.upToSpeed = false }
+        if e.running && !(canFire(i, c) && e.lineFuel > 0) { e.running = false; e.upToSpeed = false }
         if e.running {
             if e.upToSpeed {
                 e.rpm = Self.approach(e.rpm, Self.idleN2 + (100 - Self.idleN2) * c.throttle, tau: 0.6, dt: dt)
