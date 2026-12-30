@@ -99,7 +99,8 @@ struct Occlusion: Sendable {
             }
             var light = [Float](repeating: 1, count: points.count)
             light.withUnsafeMutableBufferPointer { out in
-                nonisolated(unsafe) let out = out, points = points
+                nonisolated(unsafe) let out = out
+                let points = points
                 let block = 512
                 DispatchQueue.concurrentPerform(iterations: (points.count + block - 1) / block) { b in
                     for i in b * block..<min(points.count, (b + 1) * block) { out[i] = tree.open(points[i].0, points[i].1, reach: inside ? 0.38 : 0.55, rays: 40) }
