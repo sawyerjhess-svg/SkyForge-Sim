@@ -209,7 +209,7 @@ enum SF260Exterior {
         let halves = well.hole.refined(maxEdge: 0.03) { abs($0.y) < 0.04 }.split { p, _ in p.y }
         for (s, soup, name) in [(1.0, halves.outside, "right nose door"), (-1.0, halves.inside, "left nose door")] {
             b.parts.append(MovingPart(name: name, mesh: lined(soup.split { p, _ in 0.002 - p.y * s }.inside, P.zinc), joints: [
-                RigJoint(.rotate, .gear, pivot: V(1.10, s * 0.100, 0.350), axis: V(-s, 0, s * 0.29), keys: [P2(0, 0), P2(0.18, 92 * .pi / 180), P2(1, 92 * .pi / 180)])]))
+                RigJoint(.rotate, .gear, pivot: V(1.10, s * 0.100, 0.350), axis: V(-s, 0, s * 0.29), keys: [P2(0, 0), P2(0.15, 92 * .pi / 180), P2(1, 92 * .pi / 180)])]))
         }
         let plate = gills.hole.split { p, _ in gill(p) + 0.004 }.inside
         let hz = S.body(0.955).bot
@@ -331,12 +331,12 @@ enum SF260Exterior {
         func well(_ p: V) -> Double {
             guard p.z > S.wing(p.y).z + 0.01 else { return 1 }
             let q = P2(p.x, p.y)
-            return min(T.segment(q, P2(-0.22, 0.70), P2(-0.22, 0.72)) - 0.205, T.box(q, P2(-0.22, 0.95), P2(0.105, 0.29), round: 0.04))
+            return min(T.segment(q, P2(-0.22, 0.715), P2(-0.22, 0.745)) - 0.208, T.box(q, P2(-0.22, 0.95), P2(0.105, 0.29), round: 0.04))
         }
         skin = skin.refined(maxEdge: 0.05) { $0.y < 0.62 }.split { p, _ in S.halfWidth(p.x, z: p.z, grow: -0.006) - p.y }.inside
-        let cut = X.opening(skin, depth: 0.12, wall: P.zinc, wallField: -0.45, well)
+        let cut = X.opening(skin, depth: 0.145, wall: P.zinc, wallField: -0.45, well)
         var out = MeshKit()
-        out.add(cut.skin); out.add(cut.walls); out.add(X.sunk(cut.hole, 0.12).painted(P.zinc, .skin, field: -0.55))
+        out.add(cut.skin); out.add(cut.walls); out.add(X.sunk(cut.hole, 0.145).painted(P.zinc, .skin, field: -0.55))
 
         func span(_ u: Double, _ side: Double, _ y0: Double, _ y1: Double) -> [(p: V, n: V)] {
             (0...50).map { (S.wingPoint(T.mix(y0, y1, Double($0) / 50), u, side: side), V(0, 0.11 * side, side)) }
@@ -586,19 +586,20 @@ enum SF260Exterior {
     // MARK: Landing gear
 
     private static func gear(_ b: inout Build) {
-        // Nose leg: folds back under the engine. It steers and its strut compresses.
+        // Nose leg: folds back under the engine, once the doors are open. It steers and its strut compresses.
         let np = V(1.46, 0, 0.215), axle = V(1.46, 0, S.groundZ - 0.168)
-        let retract = RigJoint(.rotate, .gear, pivot: np, axis: V(0, 1, 0), keys: [P2(0, -90 * .pi / 180), P2(1, 0)])
+        let retract = RigJoint(.rotate, .gear, pivot: np, axis: V(0, 1, 0), keys: [P2(0, -90 * .pi / 180), P2(0.15, -90 * .pi / 180), P2(1, 0)])
         let steer = RigJoint(.rotate, .noseSteer, pivot: axle, axis: V(0, 0, 1)), press = RigJoint(.slide, .strut(0), axis: V(0, 0, -1))
         var up = MeshKit(P.leg, .skin, 0.3)
         up.cylinder(V(np.x, 0, np.z - 0.03), V(np.x, 0, 0.520), 0.032, sides: 24); up.cylinder(V(np.x, 0, 0.500), V(np.x, 0, 0.540), 0.039, sides: 24)
         up.cylinder(V(np.x, -0.092, np.z), V(np.x, 0.092, np.z), 0.020, sides: 16)
         up.sweep([V(np.x - 0.02, 0, 0.44), V(np.x - 0.20, 0, 0.372), V(np.x - 0.38, 0, 0.330)], sides: 10) { _ in 0.0125 }
         up.use(P.steel, .metal); up.cylinder(V(np.x - 0.20, -0.018, 0.372), V(np.x - 0.20, 0.018, 0.372), 0.011)
-        // Red and white ended strut in front, and the taxi light.
-        up.use(P.white, .skin, 0.3); up.sweep([V(np.x + 0.030, 0.052, 0.415), V(np.x + 0.225, 0.052, 0.570)], sides: 10, flatten: 0.5) { _ in 0.015 }
-        up.use(P.red, .skin, 0.3); up.sweep([V(np.x + 0.225, 0.052, 0.570), V(np.x + 0.300, 0.052, 0.630)], sides: 10, flatten: 0.5) { _ in 0.0155 }
-        up.use(P.white, .skin, 0.3); up.sweep([V(np.x + 0.300, 0.052, 0.630), V(np.x + 0.345, 0.052, 0.666)], sides: 10, flatten: 0.5) { _ in 0.015 }
+        // Red and white ended strut in front, which swings against the leg on the way up, and the taxi light.
+        var stay = MeshKit(P.white, .skin, 0.3)
+        stay.sweep([V(np.x + 0.030, 0.052, 0.415), V(np.x + 0.225, 0.052, 0.570)], sides: 10, flatten: 0.5) { _ in 0.015 }
+        stay.use(P.red, .skin, 0.3); stay.sweep([V(np.x + 0.225, 0.052, 0.570), V(np.x + 0.300, 0.052, 0.630)], sides: 10, flatten: 0.5) { _ in 0.0155 }
+        stay.use(P.white, .skin, 0.3); stay.sweep([V(np.x + 0.300, 0.052, 0.630), V(np.x + 0.345, 0.052, 0.666)], sides: 10, flatten: 0.5) { _ in 0.015 }
         up.use(P.black, .skin, 0.6); up.lathe(V(np.x + 0.045, -0.058, 0.40), V(1, 0, 0), [P2(-0.035, 0), P2(-0.030, 0.018), P2(0.006, 0.038), P2(0.016, 0.038), P2(0.016, 0.033)], sides: 28)
         up.use(P.clear, .metal); up.lathe(V(np.x + 0.045, -0.058, 0.40), V(1, 0, 0), [P2(0.008, 0.033), P2(0.014, 0.020), P2(0.016, 0)], sides: 28)
         var low = MeshKit(P.chrome, .metal); low.cylinder(V(np.x, 0, 0.42), V(np.x, 0, 0.650), 0.024, sides: 24)
@@ -610,33 +611,48 @@ enum SF260Exterior {
         low.use(P.steel, .metal); low.cylinder(axle + V(0, -0.074, 0), axle + V(0, 0.074, 0), 0.012)
         var nw = MeshKit(); X.wheel(&nw, at: axle, radius: 0.168, width: 0.100)
         b.parts.append(MovingPart(name: "nose leg", mesh: up.soup, joints: [retract]))
+        b.parts.append(MovingPart(name: "nose stay", mesh: stay.soup, joints: [RigJoint(.rotate, .gear, pivot: V(np.x + 0.030, 0.052, 0.415), axis: V(0, 1, 0), keys: [P2(0, -47 * .pi / 180), P2(0.5, -47 * .pi / 180), P2(1, 0)]), retract]))
         b.parts.append(MovingPart(name: "nose fork", mesh: low.soup, joints: [steer, press, retract]))
         b.parts.append(MovingPart(name: "nose wheel", mesh: nw.soup, joints: [RigJoint(.rotate, .wheelSpin, pivot: axle, axis: V(0, -1, 0)), steer, press, retract]))
 
         // Main legs: a leading arm to a trailing wheel, folding inward. The grey door travels with the leg.
-        let pivot = V(-0.22, 1.135, 0.425), axleZ = S.groundZ - 0.196, wheelC = V(-0.22, 1.030, axleZ)
+        // The wheel ends up between the skins and the leg flush with the lower one, along the wing's dihedral.
+        let pivot = V(-0.22, 1.135, 0.410), axleZ = S.groundZ - 0.196, wheelC = V(-0.22, 1.043, axleZ), folded = 82 * Double.pi / 180
         var leg = MeshKit(P.leg, .skin, 0.3)
         leg.cylinder(pivot + V(0, 0, -0.03), V(pivot.x, pivot.y, 0.655), 0.034, sides: 24)
         leg.cylinder(V(pivot.x, pivot.y, 0.625), V(pivot.x, pivot.y, 0.665), 0.041, sides: 24)
         leg.cylinder(pivot + V(-0.105, 0, 0), pivot + V(0.105, 0, 0), 0.024, sides: 18)
-        leg.sweep([V(pivot.x + 0.055, pivot.y - 0.03, 0.62), V(pivot.x + 0.055, pivot.y - 0.16, 0.535), V(pivot.x + 0.055, pivot.y - 0.30, 0.490)], sides: 10) { _ in 0.012 }
         leg.use(P.black, .skin, 0.7); leg.sweep([V(pivot.x - 0.035, pivot.y, 0.46), V(pivot.x - 0.050, pivot.y - 0.01, 0.62), V(pivot.x - 0.055, pivot.y - 0.03, 0.80)], sides: 8) { _ in 0.0055 }
         leg.use(P.leg, .skin, 0.35)
-        leg.plate([P2(-0.110, 0.030), P2(0.125, 0.030), P2(0.105, 0.330), P2(0.075, 0.345), P2(-0.095, 0.345), P2(-0.105, 0.330)], origin: V(pivot.x, pivot.y + 0.050, pivot.z), right: V(1, 0, 0), up: V(0, 0, 1), normal: V(0, 1, 0), thickness: 0.007, bevel: 0.003)
-        for z in [0.52, 0.64] { leg.cylinder(V(pivot.x, pivot.y + 0.02, z), V(pivot.x, pivot.y + 0.052, z), 0.009, sides: 10) }
+        leg.plate([P2(-0.110, 0.030), P2(0.125, 0.030), P2(0.105, 0.330), P2(0.075, 0.345), P2(-0.095, 0.345), P2(-0.105, 0.330)], origin: V(pivot.x, pivot.y + 0.044, 0.425), right: V(1, 0, 0), up: V(0, 0, 1), normal: V(0, 1, 0), thickness: 0.007, bevel: 0.003)
+        for z in [0.52, 0.64] { leg.cylinder(V(pivot.x, pivot.y + 0.02, z), V(pivot.x, pivot.y + 0.046, z), 0.009, sides: 10) }
         var slider = MeshKit(P.chrome, .metal)
         slider.cylinder(V(pivot.x, pivot.y, 0.56), V(pivot.x, pivot.y, axleZ - 0.02), 0.026, sides: 24)
         slider.use(P.leg, .skin, 0.3); slider.box(V(pivot.x, pivot.y, axleZ), V(0.034, 0.030, 0.034), bevel: 0.010)
         for s in [-1.0, 1.0] { slider.sweep([V(pivot.x + 0.038, pivot.y + s * 0.020, 0.640), V(pivot.x + 0.120, pivot.y + s * 0.010, 0.715), V(pivot.x + 0.034, pivot.y + s * 0.020, 0.810)], sides: 8) { _ in 0.0078 } }
-        slider.use(P.steel, .metal); slider.cylinder(V(pivot.x, pivot.y, axleZ), wheelC, 0.016); slider.box(wheelC + V(-0.075, 0.062, 0.040), V(0.030, 0.017, 0.038), bevel: 0.005)
-        var mw = MeshKit(); X.wheel(&mw, at: wheelC, radius: 0.196, width: 0.145)
-        mw.use(P.chrome, .metal); mw.cylinder(wheelC + V(0, 0.056, 0), wheelC + V(0, 0.062, 0), 0.088, sides: 36)
+        slider.use(P.steel, .metal); slider.cylinder(V(pivot.x, pivot.y, axleZ), wheelC, 0.016); slider.box(wheelC + V(-0.075, 0.056, 0.040), V(0.030, 0.017, 0.038), bevel: 0.005)
+        var mw = MeshKit(); X.wheel(&mw, at: wheelC, radius: 0.196, width: 0.130)
+        mw.use(P.chrome, .metal); mw.cylinder(wheelC + V(0, 0.050, 0), wheelC + V(0, 0.056, 0), 0.088, sides: 36)
+        // Side brace: a tube hinged in the wing outboard of the leg and a rod hinged on the leg, sliding in it. Both follow
+        // the line between their hinges, whatever the leg's angle.
+        let onLeg = V(pivot.x + 0.057, pivot.y - 0.030, 0.600), inWing = V(pivot.x + 0.057, pivot.y + 0.070, 0.365)
+        func line(_ g: Double) -> V {
+            let a = folded * (1 - g), r = onLeg - pivot
+            return pivot + V(r.x, r.y * cos(a) - r.z * sin(a), r.y * sin(a) + r.z * cos(a)) - inWing
+        }
+        func swing(_ g: Double) -> Double { atan2(line(g).z, line(g).y) - atan2(line(1).z, line(1).y) }
+        let steps = (0...12).map { Double($0) / 12 }, along = MeshKit.unit(line(1))
+        var tube = MeshKit(P.leg, .skin, 0.3), rod = MeshKit(P.chrome, .metal)
+        tube.cylinder(inWing, inWing + along * 0.150, 0.0125, sides: 14); tube.cylinder(inWing + V(-0.018, 0, 0), inWing + V(0.018, 0, 0), 0.016, sides: 14)
+        rod.cylinder(onLeg, onLeg - along * 0.170, 0.0075, sides: 12); rod.cylinder(onLeg + V(-0.057, 0, 0), onLeg + V(0.014, 0, 0), 0.010, sides: 12)
         for side in [1.0, -1.0] {
             func f(_ s: TriangleSoup) -> TriangleSoup { side > 0 ? s : s.mirroredY() }
             func p(_ v: V) -> V { V(v.x, v.y * side, v.z) }
             let n = side > 0 ? "right" : "left"
-            let fold = RigJoint(.rotate, .gear, pivot: p(pivot), axis: V(side, 0, 0), keys: [P2(0, 91 * .pi / 180), P2(1, 0)]), strut = RigJoint(.slide, .strut(side > 0 ? 2 : 1), axis: V(0, 0, -1))
+            let fold = RigJoint(.rotate, .gear, pivot: p(pivot), axis: V(side, 0, 0), keys: [P2(0, folded), P2(1, 0)]), strut = RigJoint(.slide, .strut(side > 0 ? 2 : 1), axis: V(0, 0, -1))
             b.parts.append(MovingPart(name: "\(n) main leg", mesh: f(leg.soup), joints: [fold]))
+            b.parts.append(MovingPart(name: "\(n) main brace", mesh: f(tube.soup), joints: [RigJoint(.rotate, .gear, pivot: p(inWing), axis: V(side, 0, 0), keys: steps.map { P2($0, swing($0)) })]))
+            b.parts.append(MovingPart(name: "\(n) main brace rod", mesh: f(rod.soup), joints: [RigJoint(.rotate, .gear, pivot: p(onLeg), axis: V(side, 0, 0), keys: steps.map { P2($0, swing($0) - folded * (1 - $0)) }), fold]))
             b.parts.append(MovingPart(name: "\(n) main axle", mesh: f(slider.soup), joints: [strut, fold]))
             b.parts.append(MovingPart(name: "\(n) main wheel", mesh: f(mw.soup), joints: [RigJoint(.rotate, .wheelSpin, pivot: p(wheelC), axis: V(0, -1, 0)), strut, fold]))
         }

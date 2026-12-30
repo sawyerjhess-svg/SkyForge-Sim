@@ -65,6 +65,31 @@ import SFSystems
         #expect(nose.x < 1.3 && nose.z < 0.36, "nose wheel folds back: \(nose)")
     }
 
+    /// Raised, lowered or on the way: nothing of the main gear comes out of the top of the wing.
+    @Test func mainGearStaysBelowTheUpperSkin() throws {
+        let gear = Self.model.exteriorParts.filter { $0.name.hasPrefix("right main") }
+        #expect(gear.count == 5)
+        // The upper skin's height over a grid of the root, from its own function.
+        func top(_ x: Double, _ y: Double) -> Double? {
+            var a = 0.0, b = 1.0
+            guard x < SF260Shape.wingPoint(y, a, side: -1).x, x > SF260Shape.wingPoint(y, b, side: -1).x else { return nil }
+            for _ in 0..<24 { let m = (a + b) / 2; if SF260Shape.wingPoint(y, m, side: -1).x > x { a = m } else { b = m } }
+            return SF260Shape.wingPoint(y, a, side: -1).z
+        }
+        var closest = 1.0, at = ""
+        for p in gear {
+            let points = stride(from: 0, to: p.mesh.positions.count, by: 5).map { p.mesh.positions[$0] }
+            for step in 0...20 {
+                let t = p.transform(RigPose([.gear: Double(step) / 20]))
+                for v in points {
+                    let q = t.apply(V(Double(v.x), Double(v.y), Double(v.z)))
+                    if q.z < 0.45, let h = top(q.x, q.y), q.z - h < closest { closest = q.z - h; at = "\(p.name), gear \(Double(step) / 20)" }
+                }
+            }
+        }
+        #expect(closest > 0.004, "\(closest) m under the skin: \(at)")
+    }
+
     /// One propeller that turns clockwise from the cockpit, as Lycoming engines do.
     @Test func propellerTurnsClockwise() throws {
         for n in ["A", "B"] {
