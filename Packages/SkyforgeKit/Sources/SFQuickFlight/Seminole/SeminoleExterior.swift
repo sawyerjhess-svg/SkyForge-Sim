@@ -81,7 +81,7 @@ enum SeminoleExterior {
     }
 
     /// Cuts an opening with depth: the skin inside `f` goes, walls run `depth` inward along the skin's normal.
-    private static func opening(_ s: TriangleSoup, depth: Double, wall: SIMD3<Float>, wallField: Float = -0.6, _ f: (V) -> Double) -> (skin: TriangleSoup, hole: TriangleSoup, walls: TriangleSoup) {
+    static func opening(_ s: TriangleSoup, depth: Double, wall: SIMD3<Float>, wallField: Float = -0.6, _ f: (V) -> Double) -> (skin: TriangleSoup, hole: TriangleSoup, walls: TriangleSoup) {
         let near = s.refined(maxEdge: 0.05) { abs(f($0)) < 0.10 }.refined(maxEdge: 0.016) { abs(f($0)) < 0.03 }
         let cut = near.split { p, _ in f(p) }
         var w = MeshKit(wall, .skin, wallField)
@@ -96,7 +96,7 @@ enum SeminoleExterior {
         }
         return (cut.outside, cut.inside, w.soup)
     }
-    private static func sunk(_ s: TriangleSoup, _ d: Double) -> TriangleSoup {
+    static func sunk(_ s: TriangleSoup, _ d: Double) -> TriangleSoup {
         var o = s
         for i in o.positions.indices { o.positions[i] -= o.normals[i] * Float(d) }
         return o
@@ -230,7 +230,7 @@ enum SeminoleExterior {
     // MARK: Wing
 
     /// Chord positions, tight round the nose.
-    private static func chordwise(_ from: Double, _ to: Double, _ n: Int) -> [Double] {
+    static func chordwise(_ from: Double, _ to: Double, _ n: Int) -> [Double] {
         (0...n).map { i in let t = Double(i) / Double(n); return from + (to - from) * (1 - cos(t * .pi / 2)) }
     }
     static let flapY = (0.66, 3.50), aileronY = (3.53, 5.46), hingeU = 0.755
@@ -596,7 +596,7 @@ enum SeminoleExterior {
 
     // MARK: Landing gear
 
-    private static func wheel(_ k: inout MeshKit, at c: V, radius r: Double, width w: Double) {
+    static func wheel(_ k: inout MeshKit, at c: V, radius r: Double, width w: Double) {
         // Tyre with shoulders and grooves, then the hub in two halves.
         k.use(P.rubber, .skin, 0.92)
         let h = w / 2, hr = r * 0.52

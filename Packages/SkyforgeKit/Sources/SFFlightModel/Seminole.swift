@@ -45,6 +45,8 @@ public enum Seminole {
         return s
     }
 
+    public static let engines = [engine(right: true), engine(right: false)]
+
     /// Lateral distance (m) of each engine from the centreline (estimate from the three-view).
     public static let engineOffset = 1.68
 
@@ -92,7 +94,8 @@ public enum Seminole {
     }()
 }
 
-/// Both engines and propellers of a twin. Index 0 is the right-hand engine, 1 the left, as in `PropulsionConfig`.
+/// The engines and propellers of an aircraft. On a twin index 0 is the right-hand engine, 1 the left, as in
+/// `PropulsionConfig`; a single has only index 0. Without `specs` it is the Seminole's pair.
 public struct TwinPowerplant: Sendable, Equatable {
     public static let right = 0, left = 1
     public private(set) var engines: [ConstantSpeedEngine]
@@ -100,27 +103,25 @@ public struct TwinPowerplant: Sendable, Equatable {
     public init(engines: [ConstantSpeedEngine]) { self.engines = engines }
 
     /// Cold and stopped.
-    public static func cold(temperature: Double = 288.15, pressure: Double = 101_325) -> TwinPowerplant {
-        TwinPowerplant(engines: [ConstantSpeedEngine(spec: Seminole.engine(right: true), temperature: temperature, pressure: pressure),
-                                 ConstantSpeedEngine(spec: Seminole.engine(right: false), temperature: temperature, pressure: pressure)])
+    public static func cold(specs: [ConstantSpeedEngine.Spec] = Seminole.engines, temperature: Double = 288.15, pressure: Double = 101_325) -> TwinPowerplant {
+        TwinPowerplant(engines: specs.map { ConstantSpeedEngine(spec: $0, temperature: temperature, pressure: pressure) })
     }
 
     /// Warm and settled at the same lever settings.
-    public static func running(_ c: EngineControls, air: EngineAir) -> TwinPowerplant {
-        TwinPowerplant(engines: [.running(spec: Seminole.engine(right: true), controls: c, air: air),
-                                 .running(spec: Seminole.engine(right: false), controls: c, air: air)])
+    public static func running(specs: [ConstantSpeedEngine.Spec] = Seminole.engines, _ c: EngineControls, air: EngineAir) -> TwinPowerplant {
+        TwinPowerplant(engines: specs.map { .running(spec: $0, controls: c, air: air) })
     }
 
     /// Settled with the throttles found that give `thrust` newtons in all, for a flight that starts in the air.
-    public static func holding(thrust: Double, controls: EngineControls, air: EngineAir) -> (plant: TwinPowerplant, throttle: Double) {
+    public static func holding(specs: [ConstantSpeedEngine.Spec] = Seminole.engines, thrust: Double, controls: EngineControls, air: EngineAir) -> (plant: TwinPowerplant, throttle: Double) {
         var lo = 0.0, hi = 1.0
         var c = controls
         for _ in 0..<12 {
             c.throttle = (lo + hi) / 2
-            if ConstantSpeedEngine.running(spec: Seminole.engine(right: false), controls: c, air: air).thrust * 2 < thrust { lo = c.throttle } else { hi = c.throttle }
+            if ConstantSpeedEngine.running(spec: specs[specs.count - 1], controls: c, air: air).thrust * Double(specs.count) < thrust { lo = c.throttle } else { hi = c.throttle }
         }
         c.throttle = (lo + hi) / 2
-        return (running(c, air: air), c.throttle)
+        return (running(specs: specs, c, air: air), c.throttle)
     }
 
     public mutating func step(_ controls: [EngineControls], air: EngineAir, dt: Double) {

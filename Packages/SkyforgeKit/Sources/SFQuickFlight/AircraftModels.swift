@@ -11,6 +11,7 @@ extension QuickFlightWorld {
         switch id {
         case AircraftConfig.c172s.id: Cessna172.model
         case Seminole.id: SeminoleModel.model
+        case SF260.id: SF260Model.model
         default: nil
         }
     }

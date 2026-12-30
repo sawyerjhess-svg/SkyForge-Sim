@@ -78,12 +78,16 @@ public enum SteamGauges {
 
     // MARK: gauges
 
-    public static func airspeed(_ b: inout DrawBuilder, center: Point2, radius: Double, kt: Double, v: VSpeeds) {
+    public static func airspeed(_ b: inout DrawBuilder, center: Point2, radius: Double, kt: Double, v: VSpeeds, full: Double? = nil) {
         begin(&b, center, radius)
         // The 200 kt dial, stretched to 240 kt for light twins and renumbered up to 1,000 kt for faster aircraft.
+        // `full` asks for an even dial of its own from 40 kt to that speed.
         let twin = v.vne > 190 && v.vne <= 215
-        let k = v.vne <= 215 ? 1.0 : (v.vne <= 380 ? 2 : (v.vne <= 760 ? 4 : 5)), top = twin ? 240.0 : 200
-        func dial(_ kt: Double) -> Double { twin ? GaugeMath.wideAirspeedAngle(kt) : GaugeMath.airspeedAngle(kt) }
+        let k = full != nil || v.vne <= 215 ? 1.0 : (v.vne <= 380 ? 2 : (v.vne <= 760 ? 4 : 5)), top = full ?? (twin ? 240.0 : 200)
+        func dial(_ kt: Double) -> Double {
+            if let full { return kt <= 40 ? max(0, kt) / 40 * 25 : 25 + min(1.03, (kt - 40) / (full - 40)) * 315 }
+            return twin ? GaugeMath.wideAirspeedAngle(kt) : GaugeMath.airspeedAngle(kt)
+        }
         func A(_ kt: Double) -> Double { dial(kt / k) }
         arcBand(&b, from: A(v.vso), to: A(v.vfe), inner: 0.78, outer: 0.85, P.marking)
         arcBand(&b, from: A(v.vs1), to: A(v.vno), inner: 0.86, outer: 0.95, P.green)
@@ -95,7 +99,7 @@ public enum SteamGauges {
         while s <= top {
             let major = s.truncatingRemainder(dividingBy: 10) == 0
             tick(&b, dial(s), major ? 0.74 : 0.84, 0.96, major ? 0.026 : 0.014)
-            if s.truncatingRemainder(dividingBy: 20) == 0 { label(&b, String(Int(s * k)), cw: dial(s), r: twin ? 0.575 : 0.56, size: twin ? 0.105 : 0.13) }
+            if s.truncatingRemainder(dividingBy: full == nil ? 20 : 40) == 0 { label(&b, String(Int(s * k)), cw: dial(s), r: twin && full == nil ? 0.575 : 0.56, size: twin && full == nil ? 0.105 : 0.13) }
             s += 5
         }
         b.text("AIRSPEED", at: Point2(0, 0.24), size: 0.075, P.marking)

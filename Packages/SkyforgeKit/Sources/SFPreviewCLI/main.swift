@@ -4,7 +4,7 @@
 //   sfpreview icon <out.png> <size>
 //   sfpreview instruments <sixpack|pfd|pfd43|mfd|standby> <out.png> [width]
 //   sfpreview sky <out.png> <sunElevationDeg> [width] [yawDeg] [viewHeightKm]
-//   sfpreview aircraft <fleet id> <out-dir>          (model.json + model.bin for the web preview)
+//   sfpreview aircraft <fleet id> <out-dir> [--shade] (model.json + model.bin for the web preview; --shade darkens corners)
 //   sfpreview --scene <name> [--time <preset>] [--seed <n>] [--width W --height H] [--ss N] --out <file.png>
 import Foundation
 import SFPreview
@@ -62,8 +62,8 @@ if args.first == "instruments" {
 }
 
 if args.first == "aircraft" {
-    guard args.count == 3, let model = QuickFlightWorld.aircraftModel(for: args[1]) else { fail("usage: sfpreview aircraft <fleet id> <out-dir>") }
-    do { try AircraftExport.write(model, to: URL(fileURLWithPath: args[2])) }
+    guard args.count == 3 || args.count == 4 && args[3] == "--shade", let model = QuickFlightWorld.aircraftModel(for: args[1]) else { fail("usage: sfpreview aircraft <fleet id> <out-dir> [--shade]") }
+    do { try AircraftExport.write(model, to: URL(fileURLWithPath: args[2]), shade: args.count == 4) }
     catch { fail("sfpreview: cannot write \(args[2]): \(error)", code: 1) }
     print("sfpreview: \(model.id) \(model.triangleCount) triangles, \(model.exteriorParts.count + model.cabinParts.count) moving parts")
     exit(0)

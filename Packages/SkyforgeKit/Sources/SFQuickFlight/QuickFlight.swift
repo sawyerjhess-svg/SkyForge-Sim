@@ -460,7 +460,7 @@ public struct QuickFlightSession: Sendable {
     private var weather: WeatherState?
     /// The aircraft's switches, engines, fuel and power. The systems tab sets the controls here.
     public var systems: AircraftSystems
-    /// Engine and propeller model, for aircraft that have one (the Seminole). Its thrust goes to the flight model and its
+    /// Engine and propeller model, for aircraft that have one (the Seminole and the SF.260). Its thrust goes to the flight model and its
     /// readings to the systems and the gauges.
     public private(set) var powerplant: TwinPowerplant?
     /// Failures and speed brake set through `setInputs` or `place`, kept apart from what the systems add each step.
@@ -546,8 +546,8 @@ public struct QuickFlightSession: Sendable {
         gearActuator = GearActuator(position: inputs.gear)
         flapPosition = inputs.flaps
         instruments.airspeedCalibration = aircraft.airspeedCalibration
-        if aircraft.id == Seminole.id {
-            gearActuator.travelTime = Seminole.gearTravelTime
+        if Self.engineSpecs(aircraft.id) != nil {
+            gearActuator.travelTime = aircraft.id == SF260.id ? SF260.gearTravelTime : Seminole.gearTravelTime
             startPowerplant(cold: coldAndDark && start == .runway)
         }
         instruments.data.maxFlapsDeg = aircraft.flapMax * 180 / .pi

@@ -68,7 +68,7 @@ enum Raster {
             let a = toCam(soup.positions[3 * t]), b = toCam(soup.positions[3 * t + 1]), c = toCam(soup.positions[3 * t + 2])
             let na = soup.normals[3 * t], nb = soup.normals[3 * t + 1], nc = soup.normals[3 * t + 2]
             if a.z < near && b.z < near && c.z < near { continue }
-            let mat = soup.material[t].rawValue
+            let mat = soup.material[t].plain.rawValue
             let ca = soup.colour(t, 0), cb = soup.colour(t, 1), cc = soup.colour(t, 2)
             let fa = soup.field(t, 0), fb = soup.field(t, 1), fc = soup.field(t, 2)
             // Clip against the near plane (Sutherland–Hodgman on one plane).

@@ -7,7 +7,9 @@ import SFFlightModel
 import SFPreview
 
 enum AircraftExport {
-    static func write(_ m: AircraftModel, to dir: URL) throws {
+    /// `shade` darkens every vertex by how closed in it is (`Occlusion`), which the web preview's renderer can't work out itself.
+    static func write(_ source: AircraftModel, to dir: URL, shade: Bool = false) throws {
+        let m = shade ? Occlusion.shaded(source) : source
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var bin = Data()
         func mesh(_ s: TriangleSoup) -> [String: Any] {

@@ -5,11 +5,12 @@ import SFFlightModel
 import SFSystems
 
 extension QuickFlightSession {
-    /// Each engine as `RigAnimator` takes it, right engine first. Empty for aircraft without the twin engine model.
+    /// Each engine as `RigAnimator` takes it, right engine first. Empty for aircraft without the engine model.
     public var rigEngines: [RigAnimator.Engine] {
         guard let plant = powerplant else { return [] }
+        let share = aircraft.id == SF260.id ? SF260Model.pitchTravel : SeminoleModel.featherTravel
         return zip(plant.engines, systems.engines).map { e, s in
-            RigAnimator.Engine(rpm: e.rpm, bladePitch: SeminoleModel.featherTravel(bladePitch: e.bladePitch), throttle: inputs.throttle * s.throttleShare,
+            RigAnimator.Engine(rpm: e.rpm, bladePitch: share(e.bladePitch), throttle: inputs.throttle * s.throttleShare,
                                mixture: s.mixture, propLever: s.propeller)
         }
     }
@@ -17,7 +18,7 @@ extension QuickFlightSession {
 
 extension SeminoleModel {
     /// Blade angle (deg) as the share of the travel from fine pitch to feather.
-    public static func featherTravel(bladePitch: Double) -> Double { min(1, max(0, (bladePitch - 12.4) / 67.6)) }
+    public static func featherTravel(_ bladePitch: Double) -> Double { min(1, max(0, (bladePitch - 12.4) / 67.6)) }
 
     /// What a tap does where it differs from the shared rules: one switch per magneto, a gear handle that leaves automatic
     /// by going the other way, and cowl flaps with three positions. Nil leaves the control to `AircraftSystems.tapped`.
