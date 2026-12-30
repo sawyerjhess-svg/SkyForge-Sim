@@ -44,6 +44,8 @@ public struct InstrumentData: Sendable, Equatable {
     public var volts: Double = 0
     public var amps: Double = 0
     public var suction: Double = 0
+    /// Load on the airframe as a G-meter shows it: 1 at rest and in level flight.
+    public var loadFactor: Double = 1
     /// Lit annunciators, such as "GEAR WARN".
     public var annunciators: [String] = []
 
@@ -77,6 +79,8 @@ public struct VSpeeds: Sendable, Equatable {
         v.vmc = Seminole.vmc; v.vyse = Seminole.vyse
         return v
     }()
+    /// SF.260E, as published (`SF260`).
+    public static let sf260 = VSpeeds(vso: SF260.vso, vs1: SF260.vs1, vfe: SF260.vfe, vno: SF260.vno, vne: SF260.vne, vx: SF260.vx, vy: SF260.vy, vr: SF260.vr)
     /// SF-1 Trainer. Vso/Vs1 follow `FlightModel.designStallSpeed` at sea level (tested);
     /// the structural limits are SKYFORGE design values for this original aircraft.
     public static let sf1Trainer = VSpeeds(vso: 43, vs1: 49, vfe: 95, vno: 125, vne: 158, vx: 60, vy: 72, vr: 55)
@@ -155,6 +159,7 @@ public struct InstrumentSystem: Sendable {
         let vNED = s.velocityNED
         data.indicatedAirspeedKt = max(0, asiState)
         data.trueAirspeedKt = o.trueAirspeed / Units.knotsToMps
+        data.loadFactor += (-f.z / ISA.g0 - data.loadFactor) * (dt > 0 ? 1 - exp(-dt / 0.08) : 1)
         data.indicatedAltitudeFt = indAltFt
         data.verticalSpeedFpm = vsiState
         data.pitchDeg = e.pitch * 180 / .pi

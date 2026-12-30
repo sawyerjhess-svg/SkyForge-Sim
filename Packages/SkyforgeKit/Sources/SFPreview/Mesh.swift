@@ -15,6 +15,10 @@ public enum Material: UInt8, Sendable {
     /// `cabin` interior trim. No position-dependent livery is added. `skin` and `cabin` read the vertex field as
     /// surface data: 0 … 1 is roughness (0 = the material's default) and a negative value is occlusion (−1 = fully hidden).
     case skin = 16, canopy = 17, cabin = 18
+    /// Cabin trim with a texture of its own: grained leather, carpet, woven cloth or webbing, wrinkle-finish paint. Field
+    /// as for `cabin`. A renderer without the textures draws them as `cabin` (`plain`).
+    case leather = 26, carpet = 27, fabric = 28, crackle = 29
+    public var plain: Material { rawValue >= 26 ? .cabin : self }
 }
 
 public struct TriangleSoup: Sendable {

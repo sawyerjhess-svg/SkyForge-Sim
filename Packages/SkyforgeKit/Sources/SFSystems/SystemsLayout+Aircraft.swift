@@ -62,6 +62,15 @@ extension AircraftSystemsLayout {
             systemVolts = 14
             batteryAmpHours = 35
             tankCapacity = Seminole.fuelPerTankGallons.usable
+        case SF260.id:                               // low wing, fuel injection, electric gyros, gear and flaps
+            fuelPositions = [.off, .left, .right, .both]
+            gravityFeed = false
+            propellerLever = true
+            cowlFlaps = true
+            externalPowerplant = true                // `TwinPowerplant` with one engine
+            systemVolts = 28
+            batteryAmpHours = 24
+            tankCapacity = SF260.fuelPerSideGallons
         case "org.skyforge.sfn":
             apu = true
             wingAntiIce = true

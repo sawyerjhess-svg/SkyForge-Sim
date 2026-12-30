@@ -1,5 +1,5 @@
 // SKYFORGE — Apache-2.0
-// One piston engine with a constant-speed, full-feathering propeller, for light twins. The crankshaft speed is a
+// One piston engine with a constant-speed propeller, full-feathering on light twins. The crankshaft speed is a
 // real state: engine torque, propeller torque, friction and the starter act on it, so windmilling, a dead engine's
 // drag, feathering and an air start come out of the same equations instead of being switched on.
 //
@@ -95,6 +95,15 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
         /// Drag area (m2) of the cowl flap when fully open.
         public var cowlFlapDragArea = 0.045
         public var rotation = 1.0                     // +1 clockwise from the cockpit
+        /// False: no feather position. Without oil pressure the blades go to fine pitch instead.
+        public var feathers = true
+        /// Fuel injection meters by weight, so the mixture stays the same as the air thins. False = float carburettor.
+        public var injected = false
+        /// Power at the rated speed (W), for temperatures, and a factor on the cylinder pressure.
+        public var ratedPower = 134_000.0
+        public var outputScale = 1.0
+        /// How far the idle stop holds the throttle open, 0 … 1.
+        public var idleStop = 0.0
         public init() {}
     }
 
@@ -140,7 +149,7 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
         }
     }
 
-    public var isFeathered: Bool { bladePitch > spec.featherPitch - 2 }
+    public var isFeathered: Bool { spec.feathers && bladePitch > spec.featherPitch - 2 }
     public var isTurning: Bool { rpm > 1 }
     /// True while the centrifugal latches stop the blades going to feather: slow, and still near fine pitch.
     public var isLatched: Bool { rpm < spec.latchRPM && bladePitch < spec.finePitch + 3.5 }
@@ -195,7 +204,7 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
     func mixtureState(lever: Double, density: Double, hotAir: Bool) -> (factor: Double, ratio: Double) {
         guard lever > 0.05 else { return (0, 0) }
         // A float carburettor meters by volume, so the mixture goes rich as the air thins.
-        let rich = 1.32 * (ISA.seaLevelDensity / max(density, 0.1)).squareRoot() * (hotAir ? 1.06 : 1)
+        let rich = 1.32 * (spec.injected ? 1 : (ISA.seaLevelDensity / max(density, 0.1)).squareRoot()) * (hotAir ? 1.06 : 1)
         let phi = rich * lever
         let d = phi - 1.15
         let f = d < 0 ? 1 - 1.9 * d * d - 6 * d * d * d * d : 1 - 0.75 * d * d
@@ -218,10 +227,12 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
         var omega = rpm * twoPi / 60
 
         // Governor, feathering and the latches.
-        let wantsFeather = c.propeller < Self.featherDetent
+        let wantsFeather = spec.feathers && c.propeller < Self.featherDetent
         oilPressure = (rpm > 30 ? min(1, rpm / 1_400) : 0) * 550_000 * (1 - 0.22 * min(1, max(0, (oilTemp - 330) / 50)))
         let hasOil = oilPressure > 90_000
-        if wantsFeather || (!hasOil && rpm >= spec.latchRPM) {
+        if !hasOil && !spec.feathers {
+            bladePitch = max(spec.finePitch, bladePitch - spec.unfeatherRate * dt)
+        } else if wantsFeather || (!hasOil && rpm >= spec.latchRPM) {
             if !isLatched { bladePitch = min(spec.featherPitch, bladePitch + spec.featherRate * dt) }
         } else if bladePitch > spec.coarsePitch {
             // Out of feather: engine oil if it turns fast enough, otherwise the accumulator's one charge.
@@ -238,7 +249,7 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
         if hasOil && !wantsFeather { accumulator = min(1, accumulator + dt / 20) }
 
         // Engine torque.
-        manifoldPressure = manifold(throttle: c.throttle, rpm: rpm, pressure: air.pressure)
+        manifoldPressure = manifold(throttle: max(spec.idleStop, c.throttle), rpm: rpm, pressure: air.pressure)
         let intakeTemp = air.temperature + (c.carburettorHeat ? 45 : 0)
         let mix = mixtureState(lever: c.mixture, density: air.density, hotAir: c.carburettorHeat)
         let burnable = c.canFire && c.magnetos > 0 && mix.factor > 0.02 && rpm > 60
@@ -252,6 +263,7 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
             let residual = 1 - 0.43 * exp(-(mapK - 35) / 12)
             imep = 0.01325 * max(0, mapK - 0.08 * ambK) * max(0, residual) * (288.15 / intakeTemp).squareRoot() * mix.factor
             if c.magnetos == 1 { imep *= 0.955 }
+            if spec.outputScale != 1 { imep *= spec.outputScale }
         }
         let turning = min(1, rpm / 40)
         let pumping = max(0, ambK - mapK) / 1_000
@@ -290,7 +302,7 @@ public struct ConstantSpeedEngine: Sendable, Equatable {
         if abs(angle) > 1e4 { angle.formTruncatingRemainder(dividingBy: twoPi) }
 
         // Temperatures: heat with power, cooling with airflow through the cowl.
-        let powerFraction = firing ? max(0, shaftPower) / 134_000 : 0
+        let powerFraction = firing ? max(0, shaftPower) / spec.ratedPower : 0
         let wind = 0.35 + 0.65 * min(1.6, (max(0, air.axialSpeed) + 0.6 * max(0, induced)) / 60)
         let cooling = wind * (0.72 + 0.28 * c.cowlFlap)
         let leanHeat = mix.ratio > 0 ? max(0, 1 - pow((mix.ratio - 1.02) / 0.6, 2)) : 0
